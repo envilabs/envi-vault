@@ -1,7 +1,7 @@
+target/
 node_modules/
-.env
-.env.*
-!.env.example
-.dev.vars
+dist/
 .wrangler/
+test-results/
+web/src/core/
 .DS_Store

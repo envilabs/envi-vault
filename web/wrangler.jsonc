@@ -1,0 +1,19 @@
+{
+  "name": "envi-vault-web",
+  "main": "server/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // Only these reach the Worker. Everything else is a plain file, with the headers in public/_headers.
+  "assets": { "directory": "dist", "binding": "ASSETS", "run_worker_first": ["/sign-in", "/callback", "/session", "/api/*"] },
+  // This Worker has no secrets. With no --env this is a developer's own machine (bun run dev).
+  "vars": { "AUTH_URL": "http://auth.localhost:8788", "AUTH_API_URL": "http://api.auth.localhost:8788", "API_URL": "http://localhost:8890" },
+  "env": {
+    "production": {
+      "routes": [{ "pattern": "vault.envisecrets.com", "custom_domain": true }],
+      "assets": { "directory": "dist", "binding": "ASSETS", "run_worker_first": ["/sign-in", "/callback", "/session", "/api/*"] },
+      "vars": { "AUTH_URL": "https://auth.envisecrets.com", "AUTH_API_URL": "https://api.auth.envisecrets.com", "API_URL": "https://api.vault.envisecrets.com" },
+      "observability": { "enabled": true }
+    }
+  }
+}

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Envi Vault</title>
+  <rect width="512" height="512"/>
+  <g transform="translate(104.8 104.8) scale(8.4)"><path fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" d="M5 5H22A9 9 0 0 1 31 14V31"/><circle cx="5" cy="18" r="5" fill="#ff5a1f"/><circle cx="18" cy="18" r="5" fill="#ff9b3d"/><circle cx="18" cy="31" r="5" fill="#ffc07a"/></g>
+</svg>

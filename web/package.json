@@ -1,0 +1,31 @@
+{
+  "name": "envi-vault-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "core": "bun scripts/core.ts",
+    "build": "tsc && tsc -p server && vite build",
+    "dev": "vite build && wrangler dev --port 8892",
+    "test": "playwright test",
+    "deploy:production": "bun run core && bun run build && wrangler deploy --env production"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "react": "19",
+    "react-dom": "19",
+    "simple-icons": "^16.41.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@playwright/test": "^1.66.1",
+    "@types/react": "19",
+    "@types/react-dom": "19",
+    "@vitejs/plugin-react": "6",
+    "binaryen": "^134.0.0",
+    "bun-types": "1.5.0",
+    "typescript": "6",
+    "vite": "8",
+    "wrangler": "4.177.0"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "release": {
+    "version": "0.1.0",
+    "rust": "1.99.0",
+    "rules": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types envi-vault",
+    "files": {
+      "/assets/core.worker-Cao9GnXg.js": "269c85d02df116c5858a31299fe43fcaeb48de123a0714b2b234b98e392da9d2",
+      "/assets/index--S_znjq1.css": "4f9b651bd5c7cb4d6773038e0a1ceabfb4af48417b03a1918350b096c6324aba",
+      "/assets/index-DfHiM5Sb.js": "ac94a8437fd98dabc93353275f8e330cf36bee0862a41bcf71f8085a786b84e8",
+      "/assets/inter-cyrillic-ext-wght-normal-msQlbvh4.woff2": "3dbdfc81234bd786067d769931f1d0906c68d28680f642b5a3f2de7b46abb0fe",
+      "/assets/inter-cyrillic-wght-normal-2agz58b6.woff2": "1edcfd00add24ab7d3d5615c581ebcfcb05f18490679092d25ed39551dba086c",
+      "/assets/inter-greek-ext-wght-normal-B3KD7d9_.woff2": "9f4d457df581f97116a801ebbb317f42fd18c15362ac63622dcd783d757de798",
+      "/assets/inter-greek-wght-normal-Cya7PFu9.woff2": "3200c2fa36ae1ea9bf3090889e9c3fb97cab4422df551400eb46c2dca3c93ae3",
+      "/assets/inter-latin-ext-wght-normal-D1UEuuI2.woff2": "8bfb02595f5ea5b0869793008207c2b3cd9f8bebb4760c53f761c23c5d80b110",
+      "/assets/inter-latin-wght-normal-B-_oQOMI.woff2": "7607354f1c7c3affaa83d5efbc70b35528d5f4a9d2976f5537c21a5ffc9caa90",
+      "/assets/inter-vietnamese-wght-normal-DhWuCktV.woff2": "b3d4ae8f6a279afbc6693def1554dfdd725aa35e3fef0ded09e227c644a858be",
+      "/assets/vault_web_bg-BazdfvWr.wasm": "5ecf3f9a8f2b26fa0763a2a3647f6b8331c5dbf6d2994a62bc1628f91ede94c8",
+      "/icon-180.png": "a8f8f7100dc03ba750909b486a3a10374dc9511b20014047b62b2d121b400def",
+      "/icon-192.png": "e200c45c319e0798b117f40357f15302b3d540cd58a88076e16dc4680d9ebe5c",
+      "/icon-512.png": "bb64bc001289b0c1dda041e13319d8cf61c8c93059a8c91dbf06eaeba744c732",
+      "/icon-full-512.png": "6f4f2621dda384ed08c4a8a138848db5cadfe1158c99d408c4cf55b48c3736d6",
+      "/icon.svg": "c7b1a3ca5b2bfb2d0a1e755bea69b8aa74107a1a89c95b21049518dc6a689750",
+      "/": "bcae1e1e9b17d79a1b26aaa6c1bc4284530bd7444ee7e668dfac76702f434c0d",
+      "/manifest.webmanifest": "84cb809a9b8ec988cd6354647c2017aa3a317994df1ad8fc82002c3a997a4a84",
+      "/sw.js": "d6b2495a93fb5d685f82a73350063c116bec28eda9a2e1b6e81585da561c1a77"
+    }
+  },
+  "signature": "eKX40yU06tAbaOMbCK/qfnFie0CcHWe69x1E7zDybIt0m38A3ihA4PhcIefoHY1L/vYYgB8Lwz5qKavMr/f9CQ=="
+}
