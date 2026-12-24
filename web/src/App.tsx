@@ -38,6 +38,8 @@ export function App() {
     if (!history.state?.inside) return go(HOME, true);
     leaving.current = true;
     history.back();
+    // Browsers may drop the step when they are busy. The button has to work again then.
+    setTimeout(() => (leaving.current = false), 500);
   }, [go]);
   const tell: Tell = useCallback((text, undo) => setToast({ text, undo }), []);
 

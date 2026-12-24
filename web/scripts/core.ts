@@ -10,7 +10,7 @@ const run = async (command: string[], env = {}) => {
 };
 const ask = (...command: string[]) => Bun.spawnSync(command, { cwd: root }).stdout.toString().trim();
 
-// rust-toolchain.toml says which version. The same one everywhere gives everyone the same file.
+// rust-toolchain.toml says which version. The same one gives everyone on the same system the same file.
 const rustc = ask("rustup", "which", "rustc");
 if (!rustc) throw new Error("Install Rust with rustup first: https://rustup.rs");
 await run(["rustup", "target", "add", "wasm32-unknown-unknown"]);

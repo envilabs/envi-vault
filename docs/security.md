@@ -43,7 +43,7 @@ so you trust that server each time. Every password manager on the web has this p
 - Vault has an address of its own that serves only the app. No analytics, ads, support chat or anything else from outside.
 - The browser refuses to run or contact anything but Vault's own files (Content Security Policy and Trusted Types).
 - The core runs in a worker, away from the page. Values reach the page one at a time, when you ask to see or copy one.
-- The code is public and builds to the same files everywhere, so anyone can compare.
+- The code is public. Building it on Linux x64 gives exactly the files we publish, so anyone can compare.
 - Every release has a list of its files, signed with a key that isn't on any server.
 - A GitHub Action compares the live website with that list every hour.
 

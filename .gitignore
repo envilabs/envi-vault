@@ -5,3 +5,4 @@ dist/
 test-results/
 web/src/core/
 .DS_Store
+web/releases/

@@ -432,6 +432,16 @@ test("signing out and deleting leave nothing behind", async ({ browser }) => {
   await expect(page.getByRole("heading", { name: "Choose a master password" })).toBeVisible();
 });
 
+test("the Back button works again after the browser drops a step", async ({ browser }) => {
+  const page = await fresh(browser);
+  await page.getByLabel("Settings").click();
+  await page.evaluate(() => { const real = history.back; history.back = () => { history.back = real; }; });
+  await page.getByLabel("Back").click();
+  await page.waitForTimeout(600);
+  await page.getByLabel("Back").click();
+  await expect(page.getByLabel("Add an item")).toBeVisible();
+});
+
 test("weak master passwords are refused", async ({ browser }) => {
   const page = await device(browser, someone());
   for (const [password, says] of [["short", "at least 12"], ["password1234", "too easy to guess"], ["aaaaaaaaaaaaaaaa", "too easy to guess"]]) {

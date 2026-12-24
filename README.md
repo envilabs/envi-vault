@@ -52,8 +52,8 @@ online.
 make build check
 ```
 
-This builds the app from this source and compares every file with the signed release. `make watch` compares the live
-website with it.
+On Linux x64, this builds the app from this source and compares every file with the signed release. Other systems make a
+slightly different core. `make watch` compares the live website with the release, on any system.
 
 ## Report a problem
 

@@ -56,5 +56,7 @@ All need a sign-in for Vault. Those marked * also need `X-Vault-Proof`, a value 
 
 ## Releases
 
-`make deploy` runs the tests, builds, signs the list of files, publishes both servers and compares the live website with
-the list. Push `release/latest.json` right after: the hourly job reads it from the main branch.
+GitHub builds the files for every commit on main, in public. `make deploy` runs the tests, fetches those files, signs the
+list of them on your computer, publishes both servers and compares the live website with the list. Push
+`release/latest.json` right after: the hourly job reads it from the main branch, and another one builds the release again
+to see that the files are the same.

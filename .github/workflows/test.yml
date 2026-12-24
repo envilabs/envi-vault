@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -32,9 +32,28 @@ jobs:
           name: test-results
           path: web/test-results
 
+  files:
+    # The files that `make deploy` signs and publishes. A Mac makes a slightly different core, so they come from here,
+    # where everyone can see how they were made.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: rustup toolchain install
+      - run: bun install --frozen-lockfile
+        working-directory: web
+      - run: make build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ github.sha }}
+          path: web/dist
+          if-no-files-found: error
+
   same-build:
-    # Someone else's computer has to give the same files as the release.
-    runs-on: ubuntu-latest
+    # Building the release again has to give the same files.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

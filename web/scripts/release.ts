@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "../..");
-const dist = join(root, "web/dist");
+const dist = resolve(root, "web", process.env.DIST ?? "dist");
 const list = join(root, "release/latest.json");
 const publicKey = join(root, "release/key.pub");
 const privateKey = process.env.VAULT_RELEASE_KEY ?? join(homedir(), ".envi/vault-release.pem");
