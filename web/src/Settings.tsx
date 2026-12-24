@@ -21,7 +21,8 @@ export function Settings({ onBack, onOpen, tell }: { onBack: () => void; onOpen:
     void load();
     return api.on("synced", load);
   }, [load]);
-  if (!all) return null;
+  // Back works from the first moment, also while this is still loading.
+  if (!all) return <Page title="Settings" onBack={onBack}>{null}</Page>;
   const change = (work: Promise<unknown>) => void work.then(load, (e) => tell(says(e)));
   return (
     <Page title="Settings" onBack={onBack}>

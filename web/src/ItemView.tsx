@@ -34,7 +34,7 @@ export function ItemView({ id, line, onBack, onEdit, tell }: { id: string; line:
     load();
     return api.on("changed", load);
   }, [load]);
-  if (!item) return null;
+  if (!item) return <Page title={line.name} onBack={onBack}>{null}</Page>;
 
   const secret = (which: string, label: string) => <Secret key={which} id={id} which={which} label={label} tell={tell} version={item.changedAt} />;
   const text = (label: string, value: string, link?: string) => value && <Row key={label + value} label={label} copy={() => api.copyText(value)} tell={tell}>{link ? <a href={link} target="_blank" rel="noreferrer noopener">{value}</a> : value}</Row>;

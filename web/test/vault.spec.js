@@ -41,8 +41,9 @@ const fresh = async (browser, options) => {
 };
 async function back(page) {
   await expect(page.locator(".vault")).toBeVisible();
+  const list = page.getByLabel("Add an item");
   // The screen may go home by itself just before the click.
-  while (await page.getByLabel("Back").isVisible()) await page.getByLabel("Back").click({ timeout: 1500 }).catch(() => {});
+  while (await page.getByLabel("Back").isVisible() || !(await list.isVisible())) await page.getByLabel("Back").click({ timeout: 1500 }).catch(() => {});
 }
 async function addLogin(page, name, password, site = "") {
   await back(page);

@@ -38,7 +38,7 @@ export function EditItem({ id, kind, onBack, onSaved, onRemoved }: { id?: string
     api.checkWords(words).then((c) => now && setCheck(c), () => {});
     return () => void (now = false);
   }, [words]);
-  if (!given) return null;
+  if (!given) return <Page title="Edit" onBack={onBack}>{null}</Page>;
 
   const set = (change: Partial<Given>) => {
     setTouched(true);
