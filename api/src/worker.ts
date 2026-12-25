@@ -244,6 +244,17 @@ async function route(env: Env, request: Request): Promise<Response> {
   throw new Problem(404, "not_found");
 }
 
+// What the Envi admin page reads, over a private service binding: totals only, never whose. It has no public address,
+// because only the default export below answers the internet.
+export const Counts = {
+  async fetch(_: Request, env: Env): Promise<Response> {
+    // The master password's lock is stored like an item, under an id of zeros. Things in the trash can't be told apart.
+    return json(await env.DB.prepare(
+      `SELECT (SELECT count(*) FROM accounts) AS people, (SELECT count(*) FROM items WHERE id <> ?) AS items`,
+    ).bind("0".repeat(32)).first());
+  },
+};
+
 export default {
   async fetch(request, env) {
     try {

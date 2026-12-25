@@ -3,7 +3,7 @@ import { beforeEach, expect, test } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { getPlatformProxy } from "wrangler";
-import worker, { type Env } from "../src/worker";
+import worker, { Counts, type Env } from "../src/worker";
 
 const proxy = await getPlatformProxy<Env>({ persist: false, envFiles: [] });
 process.on("exit", () => void proxy.dispose());
@@ -187,4 +187,13 @@ test("starting over without the key waits three days, and a device with the key 
   expect((await go("ada", "POST", "/account/keep", { name: NAME })).code).toBe("not_set_up");
   expect((await setUp("ada", "b".repeat(32))).status).toBe(201);
   expect((await go("ada", "GET", `/items?name=${"b".repeat(32)}&since=0`)).items).toEqual([]);
+});
+
+test("the admin page gets totals, and the public address never does", async () => {
+  await setUp("ada");
+  await setUp("bob", "b".repeat(32));
+  await send([item(0, 0), item(1, 0), item(2, 0)]); // id 0 is the master password's lock
+  const answer = await Counts.fetch(new Request("https://counts/"), env);
+  expect(await answer.json()).toEqual({ people: 2, items: 2 });
+  expect((await go("ada", "GET", "/counts")).status).toBe(404);
 });

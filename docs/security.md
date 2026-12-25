@@ -58,4 +58,5 @@ For large amounts of cryptocurrency, use a hardware wallet and keep its words on
   otherwise it happens when you come back. Other apps can read the clipboard until then.
 - Browsers don't let a page wipe every trace of a value from memory. Closing the tab does more than locking.
 - The server can see your email address, how many items you have, roughly how large they are and when they change.
+- We add up how many vaults and items there are in all, to see how Vault grows. That count never says whose they are.
 - There has been no outside audit yet.
