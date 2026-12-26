@@ -15,19 +15,17 @@ const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).rep
 const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
 const cookie = (name: string, value: string, life: number) => `${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${life}`;
 const readCookie = (request: Request, name: string) =>
-  request.headers.get("Cookie")?.split(/; */).find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1) || null;
+  request.headers.get("Cookie")?.split(/; */).find((cookie) => cookie.startsWith(`${name}=`))?.slice(name.length + 1) || null;
 
-function reply(status: number, body: unknown, cookies: string[] = []) {
-  const headers = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store" });
-  cookies.forEach((c) => headers.append("Set-Cookie", c));
-  return new Response(JSON.stringify(body), { status, headers });
+function respond(status: number, headers: Record<string, string>, cookies: string[], body: string | null) {
+  const all = new Headers({ "Cache-Control": "no-store", ...headers });
+  cookies.forEach((cookie) => all.append("Set-Cookie", cookie));
+  return new Response(body, { status, headers: all });
 }
-
-function goTo(place: string, cookies: string[]) {
-  const headers = new Headers({ Location: place, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
-  cookies.forEach((c) => headers.append("Set-Cookie", c));
-  return new Response(null, { status: 302, headers });
-}
+const reply = (status: number, body: unknown, cookies: string[] = []) =>
+  respond(status, { "Content-Type": "application/json" }, cookies, JSON.stringify(body));
+const goTo = (place: string, cookies: string[]) =>
+  respond(302, { Location: place, "Referrer-Policy": "no-referrer" }, cookies, null);
 
 type Tokens = { access_token: string; refresh_token: string; expires_in: number; id_token?: string };
 type Claims = { iss: string; aud: string; exp: number; sub: string; email: string; username: string | null; nonce?: string };
@@ -42,7 +40,7 @@ async function auth(env: Env, path: string, form: Record<string, string>): Promi
 /** What a token says. It came straight from Envi Auth, so its signature needs no check here. */
 function claims(env: Env, token: string): Claims | null {
   try {
-    const bytes = Uint8Array.from(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const bytes = Uint8Array.from(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/")), (letter) => letter.charCodeAt(0));
     const said = JSON.parse(new TextDecoder().decode(bytes)) as Claims;
     return said.iss === env.AUTH_URL && said.aud === CLIENT && said.exp > Date.now() / 1000 && said.sub ? said : null;
   } catch {
@@ -116,9 +114,9 @@ export default {
         if (request.method === "DELETE") return await signOut(env, request);
       }
       return reply(404, { code: "not_found" });
-    } catch (e) {
+    } catch (problem) {
       // Never the request itself: it carries a sign-in.
-      console.error(e instanceof Error ? e.message : "unknown problem");
+      console.error(problem instanceof Error ? problem.message : "unknown problem");
       return reply(502, { code: "problem" });
     }
   },
