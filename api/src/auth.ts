@@ -9,9 +9,10 @@ const SKEW = 30; // seconds
 let known: { from: string; at: number; keys: Jwk[] } | undefined;
 
 async function publicKey(env: Env, kid: string): Promise<Jwk | undefined> {
-  const find = () => known?.keys.find((k) => k.kid === kid);
+  const find = () => known?.keys.find((key) => key.kid === kid);
   const fresh = known?.from === env.AUTH_API_URL && Date.now() - known.at < HOUR;
-  if (fresh && find()) return find();
+  const cached = fresh ? find() : undefined;
+  if (cached) return cached;
   // A new key may have been added since. Ask for unknown ones at most every ten seconds, so made-up keys can't
   // turn into a flood.
   if (fresh && Date.now() - known!.at < 10_000) return undefined;
@@ -21,8 +22,8 @@ async function publicKey(env: Env, kid: string): Promise<Jwk | undefined> {
   return find();
 }
 
-const bytes = (part: string) => Uint8Array.from(atob(part.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-const read = (part: string) => JSON.parse(new TextDecoder().decode(bytes(part)));
+const decodePart = (part: string) => Uint8Array.from(atob(part.replace(/-/g, "+").replace(/_/g, "/")), (letter) => letter.charCodeAt(0));
+const readPart = (part: string) => JSON.parse(new TextDecoder().decode(decodePart(part)));
 
 /** Whose sign-in this is, or null when it isn't a good one for Vault. */
 export async function person(env: Env, request: Request): Promise<string | null> {
@@ -31,7 +32,7 @@ export async function person(env: Env, request: Request): Promise<string | null>
   if (!head || !body || !signature || extra !== undefined) return null;
   let header, claims, signed;
   try {
-    [header, claims, signed] = [read(head), read(body), bytes(signature)];
+    [header, claims, signed] = [readPart(head), readPart(body), decodePart(signature)];
   } catch {
     return null;
   }
