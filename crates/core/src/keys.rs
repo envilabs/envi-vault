@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+/// What locks and opens a box. The label it is given is tied to what is inside.
+pub(crate) type Lock = XChaCha20Poly1305;
 const NONCE: usize = 24;
 /// Letters and digits that can't be mistaken for each other. 32 of them, so each carries five bits.
 const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -84,13 +86,13 @@ impl VaultKey {
         HEXLOWER.encode(&mac.finalize().into_bytes())
     }
 
-    pub(crate) fn lock(&self) -> XChaCha20Poly1305 {
+    pub(crate) fn lock(&self) -> Lock {
         XChaCha20Poly1305::new((&self.key).into())
     }
 }
 
 impl PhraseKey {
-    pub(crate) fn lock(&self) -> XChaCha20Poly1305 {
+    pub(crate) fn lock(&self) -> Lock {
         XChaCha20Poly1305::new((&self.0).into())
     }
 }
@@ -170,7 +172,7 @@ impl PasswordLock {
         (vault.name() == self.name).then_some(Keys { vault, phrase })
     }
 
-    fn lock(&self, password: &str) -> Option<XChaCha20Poly1305> {
+    fn lock(&self, password: &str) -> Option<Lock> {
         let salt = BASE64.decode(self.salt.as_bytes()).ok()?.try_into().ok()?;
         password_lock(password, &salt, self.cost)
     }
@@ -188,7 +190,7 @@ pub struct Join {
     pub code: Zeroizing<String>,
     /// Lets the other device notice a typing mistake.
     pub check: String,
-    lock: XChaCha20Poly1305,
+    lock: Lock,
 }
 
 impl Join {
@@ -219,16 +221,16 @@ fn join_label(request: &str, part: &str) -> Vec<u8> {
     format!("envi-vault join v1 {request} {part}").into_bytes()
 }
 
-fn join_lock(request: &str, code: &str) -> Option<XChaCha20Poly1305> {
+fn join_lock(request: &str, code: &str) -> Option<Lock> {
     code_lock(code, &HEXLOWER.decode(request.as_bytes()).ok()?.try_into().ok()?)
 }
 
-fn code_lock(code: &str, salt: &[u8; 16]) -> Option<XChaCha20Poly1305> {
+fn code_lock(code: &str, salt: &[u8; 16]) -> Option<Lock> {
     password_lock(&code.replace('-', ""), salt, COST)
 }
 
 /// The slow step that turns something a person types into a key.
-pub(crate) fn password_lock(password: &str, salt: &[u8; 16], cost: Cost) -> Option<XChaCha20Poly1305> {
+pub(crate) fn password_lock(password: &str, salt: &[u8; 16], cost: Cost) -> Option<Lock> {
     if !cost.fair() {
         return None;
     }
@@ -270,7 +272,7 @@ fn clean(code: &str, length: usize) -> Option<Zeroizing<String>> {
 }
 
 /// Hides `plain` and ties it to `label`, so it can't be passed off as something else.
-pub(crate) fn seal(lock: &XChaCha20Poly1305, label: &[u8], plain: &[u8]) -> Vec<u8> {
+pub(crate) fn seal(lock: &Lock, label: &[u8], plain: &[u8]) -> Vec<u8> {
     let nonce: [u8; NONCE] = random();
     let locked = lock
         .encrypt(&XNonce::from(nonce), Payload { msg: plain, aad: label })
@@ -278,7 +280,7 @@ pub(crate) fn seal(lock: &XChaCha20Poly1305, label: &[u8], plain: &[u8]) -> Vec<
     [nonce.as_slice(), &locked].concat()
 }
 
-pub(crate) fn unseal(lock: &XChaCha20Poly1305, label: &[u8], sealed: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+pub(crate) fn unseal(lock: &Lock, label: &[u8], sealed: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
     let (nonce, locked) = sealed.split_first_chunk::<NONCE>()?;
     lock.decrypt(&XNonce::from(*nonce), Payload { msg: locked, aad: label }).ok().map(Zeroizing::new)
 }

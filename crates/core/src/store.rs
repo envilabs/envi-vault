@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 
 use crate::generate::strength;
 use crate::item::{Body, Given, Item, Line, Words};
-use crate::keys::{PasswordLock, PhraseKey, VaultKey, random, seal, unseal};
+use crate::keys::{Lock, PasswordLock, PhraseKey, VaultKey, random, seal, unseal};
 
 /// Boxes are padded to a multiple of this, so their size doesn't hint at what is inside.
 const PAD: usize = 512;
@@ -165,7 +165,9 @@ impl Store {
                 (line.name.to_lowercase(), line)
             })
             .collect();
-        lines.sort_by(|(a, x), (b, y)| (a, &x.about, &x.id).cmp(&(b, &y.about, &y.id)));
+        lines.sort_by(|(name, line), (other_name, other)| {
+            (name, &line.about, &line.id).cmp(&(other_name, &other.about, &other.id))
+        });
         Ok(lines.into_iter().map(|(_, line)| line).collect())
     }
 
@@ -224,7 +226,7 @@ impl Store {
     }
 
     fn put(&mut self, id: &str, item: Item, now: u64) {
-        let created_at = self.kept(id).map_or(now, |k| k.created_at);
+        let created_at = self.kept(id).map_or(now, |kept| kept.created_at);
         self.write(id, Kept { item: Some(item), created_at, ..Kept::default() }, now);
     }
 
@@ -278,14 +280,11 @@ impl Store {
         let item = self.get(id)?;
         let Body::Phrase { sealed, .. } = &item.body else { return Err(StoreError::NotFound) };
         let plain = BASE64.decode(sealed.as_bytes()).ok().and_then(|s| unseal(&key.lock(), &self.words_label(id), &s));
-        plain.and_then(|p| serde_json::from_slice(&p).ok()).ok_or(StoreError::Damaged)
+        plain.and_then(|plain| serde_json::from_slice(&plain).ok()).ok_or(StoreError::Damaged)
     }
 
     fn seal_words(&self, id: &str, words: &Words, key: &PhraseKey) -> String {
-        let mut plain = Zeroizing::new(serde_json::to_vec(words).expect("words are always valid JSON"));
-        let padded = plain.len().next_multiple_of(PAD);
-        plain.resize(padded, b' ');
-        BASE64.encode(&seal(&key.lock(), &self.words_label(id), &plain))
+        seal_padded(&key.lock(), &self.words_label(id), words)
     }
 
     fn words_label(&self, id: &str) -> Vec<u8> {
@@ -317,9 +316,9 @@ impl Store {
             }
             passwords.push((password, id));
         }
-        passwords.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));
-        let groups = passwords.chunk_by(|(a, _), (b, _)| a == b).filter(|g| g.len() > 1);
-        Ok((weak, groups.map(|g| g.iter().map(|(_, id)| id.clone()).collect()).collect()))
+        passwords.sort_by(|(password, _), (other, _)| password.as_str().cmp(other.as_str()));
+        let groups = passwords.chunk_by(|(password, _), (other, _)| password == other).filter(|group| group.len() > 1);
+        Ok((weak, groups.map(|group| group.iter().map(|(_, id)| id.clone()).collect()).collect()))
     }
 
     // --- sync ------------------------------------------------------------------------
@@ -334,25 +333,25 @@ impl Store {
         self.kept
             .rows
             .iter()
-            .filter(|(_, r)| r.edit != r.sent)
+            .filter(|(_, row)| row.edit != row.sent)
             .take(most)
-            .take_while(|(_, r)| {
+            .take_while(|(_, row)| {
                 let first = total == 0;
-                total += r.sealed.len() + 200;
+                total += row.sealed.len() + 200;
                 first || total < size
             })
-            .map(|(id, r)| Change {
+            .map(|(id, row)| Change {
                 id: id.clone(),
-                base: r.base,
-                version: r.version,
-                sealed: r.sealed.clone(),
-                edit: r.edit,
+                base: row.base,
+                version: row.version,
+                sealed: row.sealed.clone(),
+                edit: row.edit,
             })
             .collect()
     }
 
     pub fn unsent(&self) -> usize {
-        self.kept.rows.values().filter(|r| r.edit != r.sent).count()
+        self.kept.rows.values().filter(|row| row.edit != row.sent).count()
     }
 
     /// The server took this change. If the item was changed again meanwhile, that is still to be sent.
@@ -367,7 +366,7 @@ impl Store {
         let mut done = Received::default();
         for new in items {
             let here = self.kept.rows.get(&new.id).cloned();
-            let (seen, unsent) = here.as_ref().map_or((0, false), |r| (r.seen, r.edit != r.sent));
+            let (seen, unsent) = here.as_ref().map_or((0, false), |row| (row.seen, row.edit != row.sent));
             if new.version == seen {
                 continue;
             }
@@ -378,9 +377,9 @@ impl Store {
                 self.renew(&new.id)?;
                 continue;
             }
-            let valid = new.id.len() == 32 && new.id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+            let valid = new.id.len() == 32 && new.id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
             let theirs = valid.then(|| self.open_box(&new.id, new.version, &new.sealed)).flatten();
-            let Some(theirs) = theirs.filter(|k| (new.id == LOCK_ID) == k.lock.is_some()) else {
+            let Some(theirs) = theirs.filter(|kept| (new.id == LOCK_ID) == kept.lock.is_some()) else {
                 done.unreadable += 1;
                 self.kept.unread = true;
                 continue;
@@ -416,7 +415,7 @@ impl Store {
     }
 
     fn take(&mut self, new: &Incoming) {
-        let edit = self.kept.rows.get(&new.id).map_or(0, |r| r.edit) + 1;
+        let edit = self.kept.rows.get(&new.id).map_or(0, |row| row.edit) + 1;
         let row = Row {
             version: new.version,
             sealed: new.sealed.clone(),
@@ -438,10 +437,10 @@ impl Store {
     /// Locks a change under the next version. A change made after seeing another always counts as later, even when this
     /// device's clock is behind.
     fn write(&mut self, id: &str, kept: Kept, now: u64) {
-        let before = self.kept(id).map_or(0, |k| k.changed_at + 1);
+        let before = self.kept(id).map_or(0, |kept| kept.changed_at + 1);
         let changed_at = now.max(before).max(kept.changed_at + 1);
         let (base, seen, edit, sent) =
-            self.kept.rows.get(id).map_or((0, 0, 0, 0), |r| (r.base, r.seen, r.edit, r.sent));
+            self.kept.rows.get(id).map_or((0, 0, 0, 0), |row| (row.base, row.seen, row.edit, row.sent));
         let version = base.max(seen) + 1;
         let sealed = self.seal_box(id, version, &Kept { changed_at, ..kept });
         self.kept.rows.insert(id.into(), Row { version, sealed, base, seen, edit: edit + 1, sent });
@@ -459,11 +458,7 @@ impl Store {
     }
 
     fn seal_box(&self, id: &str, version: i64, kept: &Kept) -> String {
-        let mut plain = Zeroizing::new(serde_json::to_vec(kept).expect("an item is always valid JSON"));
-        // Spaces after JSON change nothing when it is read.
-        let padded = plain.len().next_multiple_of(PAD);
-        plain.resize(padded, b' ');
-        BASE64.encode(&seal(&self.key.lock(), &self.label(id, version), &plain))
+        seal_padded(&self.key.lock(), &self.label(id, version), kept)
     }
 
     fn open_box(&self, id: &str, version: i64, sealed: &str) -> Option<Kept> {
@@ -476,11 +471,20 @@ impl Store {
     }
 }
 
+/// Locks a value as JSON, padded so its size doesn't hint at what is inside. Spaces after JSON change nothing when
+/// it is read.
+fn seal_padded(lock: &Lock, label: &[u8], value: &impl Serialize) -> String {
+    let mut plain = Zeroizing::new(serde_json::to_vec(value).expect("what we lock is always valid JSON"));
+    let padded = plain.len().next_multiple_of(PAD);
+    plain.resize(padded, b' ');
+    BASE64.encode(&seal(lock, label, &plain))
+}
+
 fn new_id() -> String {
     HEXLOWER.encode(&random::<16>())
 }
 
 /// Seconds since 1970. The standard clock doesn't exist in browsers, and `web_time` is the same one elsewhere.
 pub fn now() -> u64 {
-    web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
