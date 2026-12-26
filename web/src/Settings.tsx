@@ -1,4 +1,3 @@
-// Settings, and the screens behind them.
 import { useCallback, useEffect, useState } from "react";
 import { api, type Line, says, type Settings as All } from "./api";
 import type { Tell } from "./App";
@@ -8,10 +7,10 @@ import { day, Field, MasterPassword, NewPassword, Page, Problem, Recovery, Secre
 import { SignOut } from "./SignOut";
 
 export type Part = "device" | "password" | "recovery" | "passkey" | "backup" | "health" | "trash" | "sign out" | "delete";
-const minutes = [1, 5, 15, 60];
+const lockChoices = [1, 5, 15, 60];
 const ago = (seconds: number) => {
-  const m = Math.floor((Date.now() / 1000 - seconds) / 60);
-  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `on ${day(seconds)}`;
+  const minutes = Math.floor((Date.now() / 1000 - seconds) / 60);
+  return minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : `on ${day(seconds)}`;
 };
 
 export function Settings({ onBack, onOpen, tell }: { onBack: () => void; onOpen: (part: Part | "import") => void; tell: Tell }) {
@@ -23,7 +22,7 @@ export function Settings({ onBack, onOpen, tell }: { onBack: () => void; onOpen:
   }, [load]);
   // Back works from the first moment, also while this is still loading.
   if (!all) return <Page title="Settings" onBack={onBack}>{null}</Page>;
-  const change = (work: Promise<unknown>) => void work.then(load, (e) => tell(says(e)));
+  const change = (work: Promise<unknown>) => void work.then(load, (problem) => tell(says(problem)));
   return (
     <Page title="Settings" onBack={onBack}>
       <section>
@@ -37,8 +36,8 @@ export function Settings({ onBack, onOpen, tell }: { onBack: () => void; onOpen:
       <section>
         <h2>Lock</h2>
         <Setting name="Lock after">
-          <select aria-label="Lock after" value={all.lockAfter} onChange={(e) => change(api.setLockAfter(+e.target.value))}>
-            {minutes.map((m) => <option key={m} value={m}>{m === 60 ? "1 hour" : m === 1 ? "1 minute" : `${m} minutes`}</option>)}
+          <select aria-label="Lock after" value={all.lockAfter} onChange={(event) => change(api.setLockAfter(+event.target.value))}>
+            {lockChoices.map((choice) => <option key={choice} value={choice}>{choice === 60 ? "1 hour" : choice === 1 ? "1 minute" : `${choice} minutes`}</option>)}
           </select>
         </Setting>
         {(all.canPasskey || all.passkey) && (
@@ -182,7 +181,7 @@ function Health({ onBack, onItem }: Props) {
   const [found, setFound] = useState<{ weak: Line[]; reused: Line[][] } | null>(null);
   useEffect(() => {
     void Promise.all([api.health(), api.list()]).then(([{ weak, reused }, { items }]) => {
-      const lines = (ids: string[]) => items.filter((i) => ids.includes(i.id));
+      const lines = (ids: string[]) => items.filter((item) => ids.includes(item.id));
       setFound({ weak: lines(weak), reused: reused.map(lines) });
     }, () => {});
   }, []);

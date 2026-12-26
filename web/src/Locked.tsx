@@ -1,4 +1,3 @@
-// The closed Vault.
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Mark } from "./icons";
@@ -32,7 +31,7 @@ export function Locked({ passkey, email }: { passkey: boolean; email: string }) 
         try {
           await api.unlock(password);
         } catch (e) {
-          setRefused((n) => n + 1);
+          setRefused((count) => count + 1);
           throw e;
         }
       })}>

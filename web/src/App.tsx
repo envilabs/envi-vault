@@ -43,7 +43,7 @@ export function App() {
   }, [go]);
   const tell: Tell = useCallback((text, undo) => setToast({ text, undo }), []);
 
-  const load = useCallback(() => api.list().then((l) => { setItems(l.items); setEraseAt(l.eraseAt); }, () => {}), []);
+  const load = useCallback(() => api.list().then((listed) => { setItems(listed.items); setEraseAt(listed.eraseAt); }, () => {}), []);
   useEffect(() => {
     void load();
     const stop = [api.on("changed", load), api.on("synced", load)];
@@ -53,7 +53,7 @@ export function App() {
     };
     addEventListener("popstate", moved);
     return () => {
-      stop.forEach((s) => s());
+      stop.forEach((unsubscribe) => unsubscribe());
       removeEventListener("popstate", moved);
     };
   }, [load]);
@@ -63,10 +63,10 @@ export function App() {
     return () => clearTimeout(timer);
   }, [toast]);
   useEffect(() => {
-    const keys = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement).closest("input, textarea, select");
-      if (e.key === "/" && !typing) {
-        e.preventDefault();
+    const keys = (event: KeyboardEvent) => {
+      const typing = (event.target as HTMLElement).closest("input, textarea, select");
+      if (event.key === "/" && !typing) {
+        event.preventDefault();
         document.querySelector<HTMLInputElement>(".search input")?.focus();
       }
     };
@@ -76,15 +76,15 @@ export function App() {
 
   const found = useMemo(() => {
     const words = plain(query).split(/\s+/).filter(Boolean);
-    return (items ?? []).filter((i) => {
-      const all = plain(`${i.name} ${i.about} ${i.words}`);
-      return (filter === "all" || i.type === filter) && words.every((w) => all.includes(w));
+    return (items ?? []).filter((item) => {
+      const searchable = plain(`${item.name} ${item.about} ${item.words}`);
+      return (filter === "all" || item.type === filter) && words.every((word) => searchable.includes(word));
     });
   }, [items, filter, query]);
 
   if (!items) return null;
   const add = () => go({ at: "new", kind: filter === "all" ? "login" : filter });
-  const chosen = view.at === "item" || view.at === "edit" ? items.find((i) => i.id === view.id) : undefined;
+  const chosen = view.at === "item" || view.at === "edit" ? items.find((item) => item.id === view.id) : undefined;
   const removed = (line: { id: string; name: string }) => {
     go(HOME, true);
     tell(`${line.name} moved to Recently deleted`, () => api.restore(line.id));
@@ -94,7 +94,7 @@ export function App() {
   if (view.at === "new") open = <EditItem key="new" kind={view.kind} onBack={back} onSaved={(id) => go({ at: "item", id }, true)} />;
   else if (view.at === "settings") open = <Settings onBack={back} onOpen={(part) => go(part === "import" ? { at: "import" } : { at: "part", part })} tell={tell} />;
   else if (view.at === "part") open = <SettingsPart key={view.part} part={view.part} onBack={back} onItem={(id) => go({ at: "item", id })} tell={tell} />;
-  else if (view.at === "import") open = <ImportFile onBack={back} onSaved={(n) => { go(HOME, true); tell(n === 1 ? "1 item added" : `${n} items added`); }} />;
+  else if (view.at === "import") open = <ImportFile onBack={back} onSaved={(count) => { go(HOME, true); tell(count === 1 ? "1 item added" : `${count} items added`); }} />;
   else if (chosen && view.at === "edit") open = <EditItem key={chosen.id} id={chosen.id} kind={chosen.type} onBack={back} onSaved={back} onRemoved={() => removed(chosen)} />;
   else if (chosen) open = <ItemView key={chosen.id} id={chosen.id} line={chosen} onBack={back} onEdit={() => go({ at: "edit", id: chosen.id })} tell={tell} />;
 
@@ -107,14 +107,14 @@ export function App() {
           <button className="icon" aria-label="Settings" title="Settings" onClick={() => go({ at: "settings" })}><Sliders /></button>
           <button className="icon add" aria-label="Add an item" title="Add an item" onClick={add}><Plus /></button>
         </header>
-        <label className="search"><Search /><input type="search" placeholder="Search" aria-label="Search" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} autoComplete="off" /></label>
+        <label className="search"><Search /><input type="search" placeholder="Search" aria-label="Search" value={query} onChange={(event) => setQuery(event.target.value)} spellCheck={false} autoComplete="off" /></label>
         <nav className="filters" aria-label="Kinds">
           {filters.map(([kind, name]) => <button key={kind} aria-pressed={filter === kind} onClick={() => setFilter(kind)}>{name}</button>)}
         </nav>
         {eraseAt && (
           <div className="alarm" role="alert">
             <p>Someone signed in to your Envi account asked to delete this Vault. It goes on {day(eraseAt / 1000)}.</p>
-            <button className="button" onClick={() => api.keep().then(() => tell("Your Vault stays"), (e) => tell(says(e)))}>Keep my Vault</button>
+            <button className="button" onClick={() => api.keep().then(() => tell("Your Vault stays"), (problem) => tell(says(problem)))}>Keep my Vault</button>
           </div>
         )}
         {found.length ? (
@@ -142,7 +142,7 @@ export function App() {
       {toast && (
         <div className="toast" role="status">
           <span>{toast.text}</span>
-          {toast.undo && <button onClick={() => { void toast.undo!().catch((e) => tell(says(e))); setToast(null); }}>Undo</button>}
+          {toast.undo && <button onClick={() => { void toast.undo!().catch((problem) => tell(says(problem))); setToast(null); }}>Undo</button>}
         </div>
       )}
     </div>
