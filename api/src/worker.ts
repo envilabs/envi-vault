@@ -58,7 +58,7 @@ type Account = { name: string; recovery: string; proof: string; place: number; e
 async function fingerprint(proof: unknown): Promise<string> {
   if (typeof proof !== "string" || !/^[0-9a-f]{64}$/.test(proof)) throw new Problem(403, "no_key");
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof));
-  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 async function account(env: Env, user: string, name?: string): Promise<Account> {
@@ -109,9 +109,9 @@ async function erase(env: Env, user: string, request: Request) {
     await eraseAll(env, user);
     return json({ eraseAt: null });
   }
-  const at = eraseAt ?? Date.now() + ERASE_AFTER;
-  await env.DB.prepare(`UPDATE accounts SET erase_at = ? WHERE user_id = ? AND name = ? AND erase_at IS NULL`).bind(at, user, name).run();
-  return json({ eraseAt: at });
+  const eraseTime = eraseAt ?? Date.now() + ERASE_AFTER;
+  await env.DB.prepare(`UPDATE accounts SET erase_at = ? WHERE user_id = ? AND name = ? AND erase_at IS NULL`).bind(eraseTime, user, name).run();
+  return json({ eraseAt: eraseTime });
 }
 
 /** A device with the key says no to starting over. */
@@ -134,7 +134,7 @@ async function changesSince(env: Env, user: string, url: URL) {
   const more = results.length > PAGE;
   // Items sent together share a place, so a page never stops halfway through one.
   const cut = results.at(-1)?.place;
-  const items = more ? results.filter((i) => i.place !== cut) : results;
+  const items = more ? results.filter((item) => item.place !== cut) : results;
   return json({ items: items.map(({ id, version, sealed }) => ({ id, version, sealed })), place: more ? items.at(-1)!.place : Math.max(place, cut ?? 0), more, eraseAt });
 }
 
@@ -143,30 +143,30 @@ async function save(env: Env, user: string, request: Request) {
   const given = await body(request);
   const name = id(given.name);
   if (!Array.isArray(given.items) || !given.items.length || given.items.length > MOST_AT_ONCE) throw wrong();
-  const items = given.items.map((i) => ({ id: id(i?.id), base: whole(i.base), version: whole(i.version), sealed: sealed(i.sealed) }));
-  if (items.some((i) => i.version <= i.base) || new Set(items.map((i) => i.id)).size !== items.length) throw wrong();
+  const items = given.items.map((item) => ({ id: id(item?.id), base: whole(item.base), version: whole(item.version), sealed: sealed(item.sealed) }));
+  if (items.some((item) => item.version <= item.base) || new Set(items.map((item) => item.id)).size !== items.length) throw wrong();
   await withKey(env, user, name, request);
 
   const [, ...saved] = await env.DB.batch([
     env.DB.prepare(`UPDATE accounts SET place = place + 1 WHERE user_id = ? AND name = ?`).bind(user, name),
-    ...items.map((i) =>
-      i.base === 0
+    ...items.map((item) =>
+      item.base === 0
         ? env.DB.prepare(
             `INSERT INTO items (user_id, id, version, sealed, place) SELECT a.user_id, ?, ?, ?, a.place FROM accounts a
              WHERE a.user_id = ? AND a.name = ? AND (SELECT count(*) FROM items WHERE user_id = a.user_id) < ${MOST_ITEMS} ON CONFLICT DO NOTHING`,
-          ).bind(i.id, i.version, i.sealed, user, name)
+          ).bind(item.id, item.version, item.sealed, user, name)
         : env.DB.prepare(
             `UPDATE items SET version = ?, sealed = ?, place = a.place FROM accounts a
              WHERE a.user_id = ? AND a.name = ? AND items.user_id = a.user_id AND items.id = ? AND items.version = ?`,
-          ).bind(i.version, i.sealed, user, name, i.id, i.base),
+          ).bind(item.version, item.sealed, user, name, item.id, item.base),
     ),
   ]);
-  const refused = items.filter((_, n) => !saved[n]!.meta.changes);
-  if (refused.some((i) => i.base === 0)) {
+  const refused = items.filter((_, index) => !saved[index]!.meta.changes);
+  if (refused.some((item) => item.base === 0)) {
     const { count } = (await env.DB.prepare(`SELECT count(*) AS count FROM items WHERE user_id = ?`).bind(user).first<{ count: number }>())!;
     if (count >= MOST_ITEMS) throw new Problem(422, "too_many_items");
   }
-  return json({ refused: refused.map((i) => i.id) });
+  return json({ refused: refused.map((item) => item.id) });
 }
 
 // --- new devices -----------------------------------------------------------------
@@ -214,8 +214,8 @@ async function forget(env: Env, user: string, join: string) {
 
 async function route(env: Env, request: Request): Promise<Response> {
   const url = new URL(request.url);
-  const at = `${request.method} ${url.pathname}`;
-  if (at === "GET /health") {
+  const routeKey = `${request.method} ${url.pathname}`;
+  if (routeKey === "GET /health") {
     await env.DB.prepare(`SELECT 1`).first();
     return json({ ok: true });
   }
@@ -223,7 +223,7 @@ async function route(env: Env, request: Request): Promise<Response> {
   if (!user) throw new Problem(401, "sign_in");
   if (!(await env.LIMIT.limit({ key: user })).success) throw new Problem(429, "slow_down");
 
-  switch (at) {
+  switch (routeKey) {
     case "GET /account": {
       const { name, recovery, eraseAt } = await account(env, user);
       return json({ name, recovery, eraseAt });
@@ -237,10 +237,10 @@ async function route(env: Env, request: Request): Promise<Response> {
     case "GET /joins": return waiting(env, user);
     case "POST /joins": return join(env, user, request);
   }
-  const one = /^\/joins\/([0-9a-f]{32})$/.exec(url.pathname)?.[1];
-  if (one && request.method === "GET") return collect(env, user, one);
-  if (one && request.method === "PUT") return answer(env, user, one, request);
-  if (one && request.method === "DELETE") return forget(env, user, one);
+  const joinId = /^\/joins\/([0-9a-f]{32})$/.exec(url.pathname)?.[1];
+  if (joinId && request.method === "GET") return collect(env, user, joinId);
+  if (joinId && request.method === "PUT") return answer(env, user, joinId, request);
+  if (joinId && request.method === "DELETE") return forget(env, user, joinId);
   throw new Problem(404, "not_found");
 }
 
@@ -259,10 +259,10 @@ export default {
   async fetch(request, env) {
     try {
       return await route(env, request);
-    } catch (e) {
-      if (e instanceof Problem) return json({ code: e.code }, e.status);
+    } catch (problem) {
+      if (problem instanceof Problem) return json({ code: problem.code }, problem.status);
       // Never the request itself: it carries a sign-in.
-      console.error(e instanceof Error ? e.message : "unknown problem");
+      console.error(problem instanceof Error ? problem.message : "unknown problem");
       return json({ code: "problem" }, 500);
     }
   },
