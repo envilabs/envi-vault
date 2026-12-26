@@ -165,10 +165,10 @@ impl Item {
         sealed: Option<(String, usize)>,
         now: u64,
     ) -> Result<Self, String> {
-        if before.is_some_and(|b| b.kind() != given.kind) {
+        if before.is_some_and(|item| item.kind() != given.kind) {
             return Err("An item can't change into another kind.".into());
         }
-        let before = before.map(|b| &b.body);
+        let before = before.map(|item| &item.body);
         let body = match given.kind.as_str() {
             "login" => {
                 let (was, mut old) = match before {
@@ -180,28 +180,24 @@ impl Item {
                     old.insert(0, Old { password: was.into(), until: now });
                     old.truncate(OLD_PASSWORDS);
                 }
-                let sites = given.sites.iter().filter(|s| !s.trim().is_empty());
-                let sites = sites.map(|s| site(s).ok_or_else(|| format!("\"{}\" isn't a website address.", s.trim())));
+                let sites = given.sites.iter().filter(|site| !site.trim().is_empty());
+                let sites =
+                    sites.map(|text| site(text).ok_or_else(|| format!("\"{}\" isn't a website address.", text.trim())));
                 Body::Login { username: line(&given.username), password, sites: sites.collect::<Result<_, _>>()?, old }
             }
             "note" => Body::Note,
             "card" => {
-                let was = |which: fn(&Body) -> &str| before.map(which).unwrap_or_default().to_owned();
-                let digits = |s: &String| s.chars().filter(char::is_ascii_digit).collect::<String>();
-                let number = given.number.as_ref().map(digits);
+                let (number, code, pin) = match before {
+                    Some(Body::Card { number, code, pin, .. }) => (number.as_str(), code.as_str(), pin.as_str()),
+                    _ => ("", "", ""),
+                };
+                let digits = |text: &String| text.chars().filter(char::is_ascii_digit).collect::<String>();
                 Body::Card {
                     holder: line(&given.holder),
-                    number: number
-                        .unwrap_or_else(|| was(|b| if let Body::Card { number, .. } = b { number } else { "" })),
+                    number: given.number.as_ref().map(digits).unwrap_or_else(|| number.into()),
                     expiry: line(&given.expiry),
-                    code: given
-                        .code
-                        .clone()
-                        .unwrap_or_else(|| was(|b| if let Body::Card { code, .. } = b { code } else { "" })),
-                    pin: given
-                        .pin
-                        .clone()
-                        .unwrap_or_else(|| was(|b| if let Body::Card { pin, .. } = b { pin } else { "" })),
+                    code: given.code.clone().unwrap_or_else(|| code.into()),
+                    pin: given.pin.clone().unwrap_or_else(|| pin.into()),
                 }
             }
             "phrase" => {
@@ -240,10 +236,13 @@ impl Item {
 
     fn usual_name(&self) -> Option<String> {
         let name = match &self.body {
-            Body::Login { sites, username, .. } => sites.first().map(|s| host(s)).or(Some(username.clone())),
-            Body::Note => {
-                self.notes.lines().map(str::trim).find(|l| !l.is_empty()).map(|l| l.chars().take(60).collect())
-            }
+            Body::Login { sites, username, .. } => sites.first().map(|site| host(site)).or(Some(username.clone())),
+            Body::Note => self
+                .notes
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .map(|line| line.chars().take(60).collect()),
             Body::Card { number, .. } => (!number.is_empty()).then(|| card_kind(number).to_owned()),
             Body::Phrase { .. } => Some("Wallet".into()),
             Body::Contact { emails, phones, .. } => emails.first().or(phones.first()).cloned(),
@@ -268,8 +267,8 @@ impl Item {
         let (mut words, mut place) = (vec![], None);
         let about = match &self.body {
             Body::Login { username, sites, .. } => {
-                words.extend(sites.iter().map(|s| host(s)));
-                place = sites.first().map(|s| host(s));
+                words.extend(sites.iter().map(|site| host(site)));
+                place = words.first().cloned();
                 if username.is_empty() { place.clone().unwrap_or_default() } else { username.clone() }
             }
             Body::Note => "Note".into(),
@@ -293,11 +292,12 @@ impl Item {
     pub fn view(&self) -> View {
         let mut view =
             View { kind: self.kind(), name: self.name.clone(), notes: self.notes.clone(), ..View::default() };
-        view.has = ["password", "number", "code", "pin"].into_iter().filter(|f| self.field(f).is_some()).collect();
+        view.has =
+            ["password", "number", "code", "pin"].into_iter().filter(|field| self.field(field).is_some()).collect();
         match &self.body {
             Body::Login { username, sites, old, .. } => {
                 (view.username, view.sites) = (username.clone(), sites.clone());
-                view.old = old.iter().map(|o| o.until).collect();
+                view.old = old.iter().map(|replaced| replaced.until).collect();
             }
             Body::Note => {}
             Body::Card { holder, expiry, number, .. } => {
@@ -334,7 +334,7 @@ fn line(text: &str) -> String {
 }
 
 fn lines(given: &[String]) -> Vec<String> {
-    given.iter().map(|l| line(l)).filter(|l| !l.is_empty()).collect()
+    given.iter().map(|text| line(text)).filter(|text| !text.is_empty()).collect()
 }
 
 /// Words in lower case with single spaces, whatever numbers or line breaks came with them.
@@ -343,9 +343,9 @@ pub(crate) fn tidy_words(text: &str) -> String {
     if text.split_whitespace().count() == 1 {
         return text.trim().into();
     }
-    let word = |w: &str| {
-        let w = w.trim_matches(|c: char| c == ',' || c == '.' || c == ')' || c == ':');
-        (!w.is_empty() && !w.chars().all(|c| c.is_ascii_digit())).then(|| w.to_lowercase())
+    let word = |word: &str| {
+        let word = word.trim_matches(|letter: char| letter == ',' || letter == '.' || letter == ')' || letter == ':');
+        (!word.is_empty() && !word.chars().all(|letter| letter.is_ascii_digit())).then(|| word.to_lowercase())
     };
     // "1.abandon" and "1. abandon" both happen.
     let text = text.replace([',', ';', '.', ')'], " ");
@@ -369,15 +369,15 @@ pub fn site(text: &str) -> Option<String> {
     if !url.username().is_empty() || !(host.contains('.') || host == "localhost" || host.starts_with('[')) {
         return None;
     }
-    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+    let port = url.port().map(|port| format!(":{port}")).unwrap_or_default();
     // What comes after "?" can hold a sign-in, and is never needed to find the site again.
     Some(format!("{}://{host}{port}{}", url.scheme(), url.path().trim_end_matches('/')))
 }
 
 /// "https://www.github.com/login" is "github.com".
 pub(crate) fn host(site: &str) -> String {
-    let host = Url::parse(site).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_else(|| site.into());
-    host.strip_prefix("www.").map(str::to_owned).unwrap_or(host)
+    let host = Url::parse(site).ok().and_then(|url| url.host_str().map(str::to_owned)).unwrap_or_else(|| site.into());
+    host.strip_prefix("www.").unwrap_or(&host).into()
 }
 
 #[cfg(test)]
