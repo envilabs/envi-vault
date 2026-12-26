@@ -65,8 +65,7 @@ impl Arriving {
 
     /// The recovery key to show once, and the box it opens, for the server.
     pub fn recovery(&self) -> String {
-        let (code, copy) = self.keys.recovery();
-        json!({ "recoveryKey": *code, "recovery": copy }).to_string()
+        recovery_json(&self.keys)
     }
 
     /// An empty vault that isn't finished: it has no master password yet.
@@ -119,8 +118,8 @@ impl Safe {
     }
 
     fn open(key: VaultKey, copy: &[u8]) -> Told<Safe> {
-        let mut store = Store::open(key, copy).map_err(text)?;
-        store.empty_old_trash(now()).map_err(text)?;
+        let mut store = Store::open(key, copy).map_err(problem_text)?;
+        store.empty_old_trash(now()).map_err(problem_text)?;
         Ok(Self::with(store))
     }
 
@@ -135,18 +134,23 @@ impl Safe {
 
     /// What the master password opens. Safe to keep: it takes the password to use it.
     pub fn lock(&self) -> Option<String> {
-        self.store.password_lock().map(|l| write(&l))
+        self.store.password_lock().map(|lock| to_json(&lock))
     }
 
     /// Another tab changed something.
     pub fn reload(&mut self, copy: &[u8]) -> Told<()> {
-        self.store = Store::open(self.store.key().clone(), copy).map_err(text)?;
+        self.store = Store::open(self.store.key().clone(), copy).map_err(problem_text)?;
         Ok(())
     }
 
     fn all_keys(&self, password: String) -> Told<Keys> {
         let lock = self.store.password_lock().ok_or(LOST_LOCK)?;
         lock.open(&Zeroizing::new(password)).ok_or_else(|| WRONG_PASSWORD.into())
+    }
+
+    /// The phrase key, when a master password was given for it.
+    fn phrase_key(&self, password: Option<String>) -> Told<Option<PhraseKey>> {
+        Ok(password.map(|password| self.all_keys(password)).transpose()?.map(|keys| keys.phrase.clone()))
     }
 
     /// Checks the master password without giving anything back.
@@ -161,24 +165,23 @@ impl Safe {
     }
 
     pub fn new_recovery(&self, password: String) -> Told<String> {
-        let (code, copy) = self.all_keys(password)?.recovery();
-        Ok(json!({ "recoveryKey": *code, "recovery": copy }).to_string())
+        Ok(recovery_json(&self.all_keys(password)?))
     }
 
     // --- items -------------------------------------------------------------------
 
     pub fn list(&self) -> Told<String> {
-        self.store.list().map(|l| write(&l)).map_err(text)
+        self.store.list().map(|lines| to_json(&lines)).map_err(problem_text)
     }
 
     pub fn trash(&self) -> Told<String> {
-        self.store.trash().map(|l| write(&l)).map_err(text)
+        self.store.trash().map(|lines| to_json(&lines)).map_err(problem_text)
     }
 
     /// One item, without its protected values.
     pub fn item(&self, id: &str) -> Told<String> {
-        let (created, changed) = self.store.times(id).map_err(text)?;
-        let item = self.store.get(id).map_err(text)?;
+        let (created, changed) = self.store.times(id).map_err(problem_text)?;
+        let item = self.store.get(id).map_err(problem_text)?;
         let mut view = json!(item.view());
         (view["id"], view["createdAt"], view["changedAt"]) = (id.into(), created.into(), changed.into());
         Ok(view.to_string())
@@ -186,35 +189,35 @@ impl Safe {
 
     /// One protected value, because someone asked to see or copy it.
     pub fn field(&self, id: &str, which: &str) -> Told<Option<String>> {
-        Ok(self.store.get(id).map_err(text)?.field(which).map(|v| v.to_string()))
+        Ok(self.store.get(id).map_err(problem_text)?.field(which).map(|value| value.to_string()))
     }
 
     /// The words of a secret phrase. They need the master password every time.
     pub fn words(&self, id: &str, password: String) -> Told<String> {
         let keys = self.all_keys(password)?;
-        self.store.words(id, &keys.phrase).map(|w| write(&w)).map_err(text)
+        self.store.words(id, &keys.phrase).map(|words| to_json(&words)).map_err(problem_text)
     }
 
     pub fn save(&mut self, id: Option<String>, given: String, password: Option<String>) -> Told<String> {
-        let given: Zeroizing<Given> = Zeroizing::new(read(&Zeroizing::new(given))?);
-        let key = password.map(|p| self.all_keys(p)).transpose()?.map(|k| k.phrase.clone());
-        self.store.save(id.as_deref(), &given, key.as_ref(), now()).map_err(text)
+        let given: Zeroizing<Given> = Zeroizing::new(from_json(&Zeroizing::new(given))?);
+        let key = self.phrase_key(password)?;
+        self.store.save(id.as_deref(), &given, key.as_ref(), now()).map_err(problem_text)
     }
 
     pub fn remove(&mut self, id: &str) -> Told<()> {
-        self.store.remove(id, now()).map_err(text)
+        self.store.remove(id, now()).map_err(problem_text)
     }
 
     pub fn restore(&mut self, id: &str) -> Told<()> {
-        self.store.restore(id, now()).map_err(text)
+        self.store.restore(id, now()).map_err(problem_text)
     }
 
     pub fn delete(&mut self, id: &str) -> Told<()> {
-        self.store.delete(id, now()).map_err(text)
+        self.store.delete(id, now()).map_err(problem_text)
     }
 
     pub fn health(&self) -> Told<String> {
-        let (weak, reused) = self.store.health().map_err(text)?;
+        let (weak, reused) = self.store.health().map_err(problem_text)?;
         Ok(json!({ "weak": weak, "reused": reused }).to_string())
     }
 
@@ -238,17 +241,17 @@ impl Safe {
     }
 
     fn show(&mut self, mut found: Found) -> Told<String> {
-        found.skip_known(&self.store).map_err(text)?;
+        found.skip_known(&self.store).map_err(problem_text)?;
         let shown = json!({ "locked": false, "counts": found.counts(), "notes": found.notes });
         self.found = Some(found);
         Ok(shown.to_string())
     }
 
     pub fn save_file(&mut self, password: Option<String>) -> Told<usize> {
-        let key = password.map(|p| self.all_keys(p)).transpose()?.map(|k| k.phrase.clone());
+        let key = self.phrase_key(password)?;
         let found = self.found.take().ok_or("This took too long. Choose the file again.")?;
         self.forget_file();
-        found.save(&mut self.store, key.as_ref(), now()).map_err(text)
+        found.save(&mut self.store, key.as_ref(), now()).map_err(problem_text)
     }
 
     pub fn forget_file(&mut self) {
@@ -258,14 +261,14 @@ impl Safe {
     /// Everything in one file with a password of its own.
     pub fn backup(&self, password: String, file_password: String) -> Told<Vec<u8>> {
         let keys = self.all_keys(password)?;
-        make_backup(&self.store, &keys.phrase, &good_password(file_password)?).map_err(text)
+        make_backup(&self.store, &keys.phrase, &good_password(file_password)?).map_err(problem_text)
     }
 
     /// Everything as plain text, for another app.
     pub fn export(&self, password: String, phrases: bool) -> Told<String> {
         let keys = self.all_keys(password)?;
         let key: Option<&PhraseKey> = phrases.then_some(&keys.phrase);
-        plain_export(&self.store, key).map(|t| t.to_string()).map_err(text)
+        plain_export(&self.store, key).map(|text| text.to_string()).map_err(problem_text)
     }
 
     // --- sync ------------------------------------------------------------------------
@@ -287,8 +290,9 @@ impl Safe {
             proof: String,
         }
         let keys = self.all_keys(password)?;
-        let waiting: Vec<Waiting> = read(waiting)?;
-        let found = waiting.iter().find_map(|w| Some((&w.id, keys.answer(&w.id, &w.proof, code)?)));
+        let waiting: Vec<Waiting> = from_json(waiting)?;
+        let found =
+            waiting.iter().find_map(|waiting| Some((&waiting.id, keys.answer(&waiting.id, &waiting.proof, code)?)));
         Ok(found.map(|(id, answer)| json!({ "id": id, "answer": answer }).to_string()))
     }
 
@@ -297,14 +301,14 @@ impl Safe {
     }
 
     pub fn receive(&mut self, items: &str, place: f64) -> Told<String> {
-        let items: Vec<Incoming> = read(items)?;
-        self.store.receive(&items, place as i64, now()).map(|done| write(&done)).map_err(text)
+        let items: Vec<Incoming> = from_json(items)?;
+        self.store.receive(&items, place as i64, now()).map(|done| to_json(&done)).map_err(problem_text)
     }
 
     /// Changes the server hasn't got yet, up to `most` of them and about `size` letters.
     pub fn changes(&mut self, most: usize, size: usize) -> String {
         self.sending = self.store.changes(most, size);
-        write(&self.sending)
+        to_json(&self.sending)
     }
 
     pub fn unsent(&self) -> usize {
@@ -313,9 +317,9 @@ impl Safe {
 
     /// The server took the last changes, except these.
     pub fn sent(&mut self, refused: &str) -> Told<()> {
-        let refused: Vec<String> = read(refused)?;
-        for change in self.sending.drain(..).filter(|c| !refused.contains(&c.id)) {
-            self.store.sent(&change).map_err(text)?;
+        let refused: Vec<String> = from_json(refused)?;
+        for change in self.sending.drain(..).filter(|change| !refused.contains(&change.id)) {
+            self.store.sent(&change).map_err(problem_text)?;
         }
         Ok(())
     }
@@ -339,7 +343,13 @@ pub fn strength(password: String, known: Vec<String>) -> u8 {
 
 #[wasm_bindgen]
 pub fn check_words(words: String) -> String {
-    write(&check_phrase(&Zeroizing::new(words.to_lowercase())))
+    to_json(&check_phrase(&Zeroizing::new(words.to_lowercase())))
+}
+
+/// The recovery key to show once, and the box it opens, for the server.
+fn recovery_json(keys: &Keys) -> String {
+    let (code, copy) = keys.recovery();
+    json!({ "recoveryKey": *code, "recovery": copy }).to_string()
 }
 
 /// The master password guards everything, so a weak one is refused.
@@ -354,14 +364,14 @@ fn good_password(password: String) -> Told<Zeroizing<String>> {
     Ok(password)
 }
 
-fn text(problem: impl std::fmt::Display) -> String {
+fn problem_text(problem: impl std::fmt::Display) -> String {
     problem.to_string()
 }
 
-fn write(value: &impl Serialize) -> String {
+fn to_json(value: &impl Serialize) -> String {
     serde_json::to_string(value).expect("what we show is always valid JSON")
 }
 
-fn read<T: DeserializeOwned>(given: &str) -> Told<T> {
+fn from_json<T: DeserializeOwned>(given: &str) -> Told<T> {
     serde_json::from_str(given).map_err(|_| "That couldn't be read.".into())
 }
