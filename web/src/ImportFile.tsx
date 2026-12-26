@@ -38,11 +38,11 @@ export function ImportFile({ onBack, onSaved }: { onBack: () => void; onSaved: (
     </Page>
   );
   if (found) {
-    const kinds = (Object.entries(found.counts) as [Kind, number][]).filter(([, n]) => n);
+    const kinds = (Object.entries(found.counts) as [Kind, number][]).filter(([, count]) => count);
     return (
       <Page title={kinds.length ? "Add these?" : "Nothing new"} onBack={again}>
-        {kinds.length > 0 && <ul className="counts">{kinds.map(([kind, n]) => <li key={kind}><b>{n}</b> {one[kind][n === 1 ? 0 : 1]}</li>)}</ul>}
-        {found.notes.map((n) => <p key={n} className="note">{n}</p>)}
+        {kinds.length > 0 && <ul className="counts">{kinds.map(([kind, count]) => <li key={kind}><b>{count}</b> {one[kind][count === 1 ? 0 : 1]}</li>)}</ul>}
+        {found.notes.map((note) => <p key={note} className="note">{note}</p>)}
         <form onSubmit={submit(async () => onSaved(await api.saveFile(password || undefined)))}>
           {found.counts.phrase > 0 && <><p>Secret phrases are locked a second time. That takes your master password.</p><MasterPassword value={password} onChange={setPassword} autoFocus /></>}
           <Problem>{problem}</Problem>
@@ -55,8 +55,8 @@ export function ImportFile({ onBack, onSaved }: { onBack: () => void; onSaved: (
   return (
     <Page title="Import" onBack={onBack}>
       <p>The file is read on this device and never sent anywhere.</p>
-      <label className="drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void read(e.dataTransfer.files[0]); }}>
-        <input type="file" disabled={busy} onChange={(e) => { void read(e.target.files?.[0]); e.target.value = ""; }} />
+      <label className="drop" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void read(event.dataTransfer.files[0]); }}>
+        <input type="file" disabled={busy} onChange={(event) => { void read(event.target.files?.[0]); event.target.value = ""; }} />
         <b>{busy ? "Reading" : "Choose a file"}</b><span>CSV, JSON, 1PUX, ZIP, VCF, or a Vault backup</span>
       </label>
       <Problem>{problem}</Problem>
