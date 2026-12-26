@@ -58,8 +58,8 @@ pub struct Keys {
 }
 
 impl fmt::Debug for Keys {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Keys(hidden)")
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Keys(hidden)")
     }
 }
 
@@ -166,9 +166,9 @@ impl PasswordLock {
     /// `None` when the password is wrong.
     pub fn open(&self, password: &str) -> Option<Keys> {
         let lock = self.lock(password)?;
-        let part = |name, sealed: &str| unseal(&lock, &self.label(name), &BASE64.decode(sealed.as_bytes()).ok()?);
-        let vault = VaultKey::from_bytes(&part("vault", &self.vault)?)?;
-        let phrase = PhraseKey(part("phrase", &self.phrase)?.as_slice().try_into().ok()?);
+        let open_part = |name, sealed: &str| unseal(&lock, &self.label(name), &BASE64.decode(sealed.as_bytes()).ok()?);
+        let vault = VaultKey::from_bytes(&open_part("vault", &self.vault)?)?;
+        let phrase = PhraseKey(open_part("phrase", &self.phrase)?.as_slice().try_into().ok()?);
         (vault.name() == self.name).then_some(Keys { vault, phrase })
     }
 
@@ -246,8 +246,8 @@ pub(crate) fn password_lock(password: &str, salt: &[u8; 16], cost: Cost) -> Opti
 fn new_code(length: usize) -> Zeroizing<String> {
     let bytes = Zeroizing::new(random::<RECOVERY_KEY>());
     let mut code = Zeroizing::new(String::new());
-    for (i, byte) in bytes[..length].iter().enumerate() {
-        if i > 0 && i % 4 == 0 {
+    for (at, byte) in bytes[..length].iter().enumerate() {
+        if at > 0 && at % 4 == 0 {
             code.push('-');
         }
         // 256 is a multiple of 32, so every letter is equally likely.
@@ -260,7 +260,7 @@ fn new_code(length: usize) -> Zeroizing<String> {
 /// look like.
 fn clean(code: &str, length: usize) -> Option<Zeroizing<String>> {
     let mut clean = Zeroizing::new(String::new());
-    for letter in code.chars().filter(|c| !c.is_whitespace() && *c != '-') {
+    for letter in code.chars().filter(|letter| !letter.is_whitespace() && *letter != '-') {
         clean.push(match letter.to_ascii_uppercase() {
             'I' | 'L' => '1',
             'O' => '0',
@@ -307,10 +307,10 @@ mod tests {
             change(&mut other);
             other.open("a long master password")
         };
-        assert!(changed(|l| std::mem::swap(&mut l.vault, &mut l.phrase)).is_none());
-        assert!(changed(|l| l.name = "00".repeat(16)).is_none());
-        assert!(changed(|l| l.cost.memory = 8).is_none(), "a weaker lock is refused");
-        assert!(changed(|l| l.cost.memory = u32::MAX).is_none());
+        assert!(changed(|lock| std::mem::swap(&mut lock.vault, &mut lock.phrase)).is_none());
+        assert!(changed(|lock| lock.name = "00".repeat(16)).is_none());
+        assert!(changed(|lock| lock.cost.memory = 8).is_none(), "a weaker lock is refused");
+        assert!(changed(|lock| lock.cost.memory = u32::MAX).is_none());
         assert_ne!(PasswordLock::new(&keys, "a long master password"), lock);
     }
 
