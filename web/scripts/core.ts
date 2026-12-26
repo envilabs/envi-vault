@@ -34,7 +34,7 @@ await run([join(bin, "cargo"), "build", "--locked", "--profile", "web", "--targe
 await run([tool, "--target", "web", "--out-dir", out, "--omit-default-module-path", join(root, "target/wasm32-unknown-unknown/web/vault_web.wasm")]);
 // Only what every browser with passkeys and home screen apps understands. Never --all-features: that writes files no
 // browser can open yet.
-const FEATURES = ["bulk-memory", "bulk-memory-opt", "nontrapping-float-to-int", "sign-ext", "mutable-globals", "reference-types", "multivalue"].map((f) => `--enable-${f}`);
+const FEATURES = ["bulk-memory", "bulk-memory-opt", "nontrapping-float-to-int", "sign-ext", "mutable-globals", "reference-types", "multivalue"].map((feature) => `--enable-${feature}`);
 const wasm = join(out, "vault_web_bg.wasm");
 await run(["bun", resolve(import.meta.dir, "../node_modules/.bin/wasm-opt"), "-O2", ...FEATURES, wasm, "-o", wasm]);
 console.log(`Core: ${Math.round(Bun.file(wasm).size / 1000)} KB, ${Math.round(Bun.gzipSync(await Bun.file(wasm).bytes()).length / 1000)} KB packed`);
