@@ -46,7 +46,11 @@ let problem: string | null = null;
 let eraseAt: number | null = null;
 
 const tell = (event: "changed" | "synced" | "gone") => postMessage({ event });
-const own = (bytes: Uint8Array) => bytes as Uint8Array<ArrayBuffer>;
+/** This page and the other tabs. */
+const tellAll = (event: "changed") => {
+  tell(event);
+  tabs.postMessage(event);
+};
 
 // One tab at a time may touch what is kept, and each first takes in what the others did.
 const alone = <T>(work: () => Promise<T> | T) => navigator.locks.request("vault", work) as Promise<T>;
@@ -109,8 +113,7 @@ const change = <T>(work: (safe: Safe) => T | Promise<T>) => look(async (open) =>
 
 /** After someone changed something here. */
 function changed() {
-  tell("changed");
-  tabs.postMessage("changed");
+  tellAll("changed");
   void sync();
 }
 
@@ -217,10 +220,7 @@ async function settle() {
       if (page.items.length || page.place !== place) {
         const done = JSON.parse(await change((s) => s.receive(JSON.stringify(page.items), page.place)));
         unreadable += done.unreadable;
-        if (done.changed) {
-          tell("changed");
-          tabs.postMessage("changed");
-        }
+        if (done.changed) tellAll("changed");
       }
       if (!page.more || page.place <= place) break;
     }
@@ -261,8 +261,7 @@ async function settled() {
   arriving?.keys.free();
   arriving = null;
   await put({ about: { ...(await get("about"))!, ready: true } });
-  tell("changed");
-  tabs.postMessage("changed");
+  tellAll("changed");
   void sync();
 }
 
@@ -385,7 +384,7 @@ const commands: Record<string, (args: Args) => unknown> = {
     if (!on) return forget("passkey");
     await look(async (s) => {
       s.check_password(password);
-      const bytes = own(s.keys());
+      const bytes = s.keys() as Uint8Array<ArrayBuffer>;
       await put({ passkey: { id, salt, ...(await lockUp(await passkeyKey(secret, salt), bytes)) } });
       bytes.fill(0);
     });
