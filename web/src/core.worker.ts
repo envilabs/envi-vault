@@ -104,10 +104,10 @@ const change = <T>(work: (safe: Safe) => T | Promise<T>) => look(async (open) =>
     const result = await work(open);
     await keep(open);
     return result;
-  } catch (e) {
+  } catch (problem) {
     // Half of it may have happened here. What is kept is still whole, so start from that again.
     turn = -1;
-    throw e;
+    throw problem;
   }
 });
 
@@ -202,9 +202,9 @@ async function once() {
     problem = unreadable ? `${unreadable} synced items couldn't be read. They may come from a newer version of Vault. Reload to update.` : null;
     const about = await get("about");
     if (about) await put({ about: { ...about, syncedAt: Math.floor(Date.now() / 1000) } });
-  } catch (e) {
+  } catch (caught) {
     // Locking in the middle isn't a problem: unlocking tries again.
-    if (e !== LOCKED) problem = inWords(e);
+    if (caught !== LOCKED) problem = inWords(caught);
   }
   tell("synced");
 }
@@ -214,21 +214,21 @@ async function settle() {
   // Another device can get in between reading and sending. Then read again.
   for (let round = 0; round < 5; round++) {
     for (;;) {
-      const { name, place } = await look((s) => ({ name: s.name(), place: s.place() }));
+      const { name, place } = await look((vault) => ({ name: vault.name(), place: vault.place() }));
       const page = await call("GET", `/items?name=${name}&since=${place}`);
       eraseAt = page.eraseAt;
       if (page.items.length || page.place !== place) {
-        const done = JSON.parse(await change((s) => s.receive(JSON.stringify(page.items), page.place)));
+        const done = JSON.parse(await change((vault) => vault.receive(JSON.stringify(page.items), page.place)));
         unreadable += done.unreadable;
         if (done.changed) tellAll("changed");
       }
       if (!page.more || page.place <= place) break;
     }
     for (;;) {
-      const { name, proof, items } = await look((s) => ({ name: s.name(), proof: s.proof(), items: JSON.parse(s.changes(AT_ONCE, SIZE_AT_ONCE)) }));
+      const { name, proof, items } = await look((vault) => ({ name: vault.name(), proof: vault.proof(), items: JSON.parse(vault.changes(AT_ONCE, SIZE_AT_ONCE)) }));
       if (!items.length) return unreadable;
       const { refused } = await call("POST", "/items", { name, items }, proof);
-      await change((s) => s.sent(JSON.stringify(refused)));
+      await change((vault) => vault.sent(JSON.stringify(refused)));
       if (refused.length) break;
     }
   }
@@ -348,10 +348,10 @@ const commands: Record<string, (args: Args) => unknown> = {
     if (!arriving || !safe) throw TOO_LATE;
     const { keys } = arriving;
     if (fresh) {
-      await change((s) => keys.set_password(s, password));
+      await change((vault) => keys.set_password(vault, password));
     } else {
       if (!safe.lock()) await sync();
-      await change((s) => s.check_password(password));
+      await change((vault) => vault.check_password(password));
     }
     await settled();
   },
@@ -382,14 +382,14 @@ const commands: Record<string, (args: Args) => unknown> = {
   /** Turning it on takes the master password, so a passing visitor can't add their own finger. */
   set_passkey: async ({ on, password, id, salt, secret }) => {
     if (!on) return forget("passkey");
-    await look(async (s) => {
-      s.check_password(password);
-      const bytes = s.keys() as Uint8Array<ArrayBuffer>;
+    await look(async (vault) => {
+      vault.check_password(password);
+      const bytes = vault.keys() as Uint8Array<ArrayBuffer>;
       await put({ passkey: { id, salt, ...(await lockUp(await passkeyKey(secret, salt), bytes)) } });
       bytes.fill(0);
     });
   },
-  check_password: ({ password }) => look((s) => s.check_password(password)),
+  check_password: ({ password }) => look((vault) => vault.check_password(password)),
   lock: () => {
     close();
     tabs.postMessage("locked");
@@ -402,48 +402,48 @@ const commands: Record<string, (args: Args) => unknown> = {
   wake: () => void sync(),
 
   // --- items ---
-  list: () => look((s) => ({ items: JSON.parse(s.list()), eraseAt })),
-  trash: () => look((s) => JSON.parse(s.trash())),
-  item: ({ id }) => look((s) => JSON.parse(s.item(id))),
-  field: ({ id, which }) => look((s) => s.field(id, which) ?? null),
-  words: ({ id, password }) => look((s) => JSON.parse(s.words(id, password))),
+  list: () => look((vault) => ({ items: JSON.parse(vault.list()), eraseAt })),
+  trash: () => look((vault) => JSON.parse(vault.trash())),
+  item: ({ id }) => look((vault) => JSON.parse(vault.item(id))),
+  field: ({ id, which }) => look((vault) => vault.field(id, which) ?? null),
+  words: ({ id, password }) => look((vault) => JSON.parse(vault.words(id, password))),
   save: async ({ id, given, password }) => {
-    const saved = await change((s) => s.save(id ?? undefined, JSON.stringify(given), password ?? undefined));
+    const saved = await change((vault) => vault.save(id ?? undefined, JSON.stringify(given), password ?? undefined));
     changed();
     return saved;
   },
   remove: async ({ id }) => {
-    await change((s) => s.remove(id));
+    await change((vault) => vault.remove(id));
     changed();
   },
   restore: async ({ id }) => {
-    await change((s) => s.restore(id));
+    await change((vault) => vault.restore(id));
     changed();
   },
   delete: async ({ id }) => {
-    await change((s) => s.delete(id));
+    await change((vault) => vault.delete(id));
     changed();
   },
-  health: () => look((s) => JSON.parse(s.health())),
+  health: () => look((vault) => JSON.parse(vault.health())),
   make: ({ words, length, digits, signs }) => (words ? make_passphrase(words) : make_password(length, digits, signs)),
   strength: ({ password, known }) => strength(password, known ?? []),
   check_words: ({ words }) => JSON.parse(check_words(words)),
 
   // --- files ---
-  read_file: ({ bytes }) => look((s) => JSON.parse(s.read(bytes))),
-  open_backup: ({ password }) => look((s) => JSON.parse(s.open_backup(password))),
+  read_file: ({ bytes }) => look((vault) => JSON.parse(vault.read(bytes))),
+  open_backup: ({ password }) => look((vault) => JSON.parse(vault.open_backup(password))),
   save_file: async ({ password }) => {
-    const count = await change((s) => s.save_file(password ?? undefined));
+    const count = await change((vault) => vault.save_file(password ?? undefined));
     changed();
     return count;
   },
   forget_file: () => safe?.forget_file(),
-  backup: ({ password, filePassword }) => look((s) => s.backup(password, filePassword)),
-  export: ({ password, phrases }) => look((s) => s.export(password, phrases)),
+  backup: ({ password, filePassword }) => look((vault) => vault.backup(password, filePassword)),
+  export: ({ password, phrases }) => look((vault) => vault.export(password, phrases)),
 
   // --- settings ---
   settings: async () => {
-    const [about, passkey, unsent] = [await get("about"), await get("passkey"), await look((s) => s.unsent())];
+    const [about, passkey, unsent] = [await get("about"), await get("passkey"), await look((vault) => vault.unsent())];
     return {
       person: about?.person ?? null, passkey: !!passkey, lockAfter: about?.lockAfter ?? LOCK_AFTER,
       syncedAt: about?.syncedAt ?? null, problem: problem ?? (signedOut ? SIGN_IN : null), signedOut, unsent, eraseAt,
@@ -454,32 +454,32 @@ const commands: Record<string, (args: Args) => unknown> = {
     await put({ about: { ...(await get("about"))!, lockAfter: minutes } as About });
   },
   change_password: async ({ password, next }) => {
-    await change((s) => s.change_password(password, next));
+    await change((vault) => vault.change_password(password, next));
     changed();
   },
   new_recovery: async ({ password }) => {
-    const [name, proof, made] = await look((s) => [s.name(), s.proof(), JSON.parse(s.new_recovery(password))]);
+    const [name, proof, made] = await look((vault) => [vault.name(), vault.proof(), JSON.parse(vault.new_recovery(password))]);
     await call("PUT", "/account/recovery", { name, recovery: made.recovery }, proof);
     return made.recoveryKey;
   },
   let_in: async ({ code, password }) => {
-    await look((s) => s.check_password(password));
+    await look((vault) => vault.check_password(password));
     const { joins } = await call("GET", "/joins");
-    const [name, proof, answer] = await look((s) => [s.name(), s.proof(), JSON.parse(s.answer(password, JSON.stringify(joins), code) ?? "null")]);
+    const [name, proof, answer] = await look((vault) => [vault.name(), vault.proof(), JSON.parse(vault.answer(password, JSON.stringify(joins), code) ?? "null")]);
     if (!answer) throw "No device is waiting with that code. Check it, and that both use the same Envi account.";
     await call("PUT", `/joins/${answer.id}`, { name, answer: answer.answer }, proof);
   },
   /** Stops a deletion that someone asked for without the key. */
   keep: async () => {
-    const [name, proof] = await look((s) => [s.name(), s.proof()]);
+    const [name, proof] = await look((vault) => [vault.name(), vault.proof()]);
     await call("POST", "/account/keep", { name }, proof);
     eraseAt = null;
     tell("changed");
   },
   delete_vault: async ({ password }) => {
-    const proof = await look((s) => {
-      s.check_password(password);
-      return s.proof();
+    const proof = await look((vault) => {
+      vault.check_password(password);
+      return vault.proof();
     });
     await call("DELETE", "/account", undefined, proof);
     await commands.sign_out!({});
@@ -487,7 +487,7 @@ const commands: Record<string, (args: Args) => unknown> = {
   /** Changes the server hasn't got. They are lost when the person signs out here. Null when the vault is locked. */
   unsent: async () => {
     await sync();
-    return look((s) => s.unsent()).catch(() => null);
+    return look((vault) => vault.unsent()).catch(() => null);
   },
   sign_out: async () => {
     await fetch("/session", { method: "DELETE" }).catch(() => null);
