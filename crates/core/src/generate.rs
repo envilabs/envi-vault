@@ -16,9 +16,9 @@ fn below(end: usize) -> usize {
     let end = end as u32;
     let fair = u32::MAX - u32::MAX % end;
     loop {
-        let n = u32::from_le_bytes(random());
-        if n < fair {
-            return (n % end) as usize;
+        let drawn = u32::from_le_bytes(random());
+        if drawn < fair {
+            return (drawn % end) as usize;
         }
     }
 }
@@ -29,11 +29,11 @@ pub fn password(length: usize, digits: bool, signs: bool) -> Zeroizing<String> {
     let mut kinds = vec![SMALL, BIG];
     kinds.extend(digits.then_some(DIGITS));
     kinds.extend(signs.then_some(SIGNS));
-    let all: Vec<char> = kinds.iter().flat_map(|k| k.chars()).collect();
+    let all: Vec<char> = kinds.iter().flat_map(|kind| kind.chars()).collect();
     // Trying again until every kind is there keeps all such passwords equally likely.
     loop {
         let made: Zeroizing<String> = Zeroizing::new((0..length).map(|_| all[below(all.len())]).collect());
-        if kinds.iter().all(|k| made.contains(|c| k.contains(c))) {
+        if kinds.iter().all(|kind| made.contains(|letter| kind.contains(letter))) {
             return made;
         }
     }
@@ -66,23 +66,23 @@ pub enum PhraseCheck {
 }
 
 /// Checks a phrase against the standard most wallets use (BIP39, English).
-pub fn check_phrase(words: &str) -> PhraseCheck {
-    let count = words.split_whitespace().count();
-    if let Some(at) = words.split_whitespace().position(|w| Language::English.find_word(w).is_none()) {
+pub fn check_phrase(text: &str) -> PhraseCheck {
+    let words: Vec<_> = text.split_whitespace().collect();
+    if let Some(at) = words.iter().position(|word| Language::English.find_word(word).is_none()) {
         return PhraseCheck::Unknown { number: at + 1 };
     }
-    if !matches!(count, 12 | 15 | 18 | 21 | 24) {
-        return PhraseCheck::Count { count };
+    if !matches!(words.len(), 12 | 15 | 18 | 21 | 24) {
+        return PhraseCheck::Count { count: words.len() };
     }
-    match Mnemonic::parse_in_normalized(Language::English, words) {
+    match Mnemonic::parse_in_normalized(Language::English, text) {
         Ok(_) => PhraseCheck::Good,
         Err(_) => PhraseCheck::Mistake,
     }
 }
 
 pub(crate) fn card_kind(number: &str) -> &'static str {
-    let start = |n: usize| number.get(..n).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
-    match (start(1), start(2), start(4)) {
+    let prefix = |digits: usize| number.get(..digits).and_then(|part| part.parse::<u32>().ok()).unwrap_or(0);
+    match (prefix(1), prefix(2), prefix(4)) {
         (4, ..) => "Visa",
         (_, 51..=55, _) | (_, _, 2221..=2720) => "Mastercard",
         (_, 34 | 37, _) => "Amex",
@@ -103,9 +103,9 @@ mod tests {
         for _ in 0..200 {
             let made = password(20, true, true);
             assert_eq!(made.len(), 20);
-            assert!([SMALL, BIG, DIGITS, SIGNS].iter().all(|k| made.contains(|c| k.contains(c))));
+            assert!([SMALL, BIG, DIGITS, SIGNS].iter().all(|kind| made.contains(|letter| kind.contains(letter))));
         }
-        assert!(!password(20, false, false).contains(|c| DIGITS.contains(c) || SIGNS.contains(c)));
+        assert!(!password(20, false, false).contains(|letter| DIGITS.contains(letter) || SIGNS.contains(letter)));
         assert_eq!((password(1, true, true).len(), password(9999, true, true).len()), (8, 100));
         assert_ne!(password(20, true, true), password(20, true, true));
         assert_eq!(passphrase(6).split('-').count(), 6);

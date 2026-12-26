@@ -38,7 +38,7 @@ struct Written {
 pub struct BackupKey(File);
 
 pub fn is_backup(bytes: &[u8]) -> Option<BackupKey> {
-    serde_json::from_slice::<File>(bytes).ok().filter(|f| f.kind == KIND).map(BackupKey)
+    serde_json::from_slice::<File>(bytes).ok().filter(|file| file.kind == KIND).map(BackupKey)
 }
 
 impl BackupKey {
@@ -47,20 +47,20 @@ impl BackupKey {
         if file.version != 1 {
             return Err("This backup needs a newer version of Envi Vault.".into());
         }
-        let part = |text: &str| BASE64.decode(text.as_bytes()).ok();
-        let lock = part(&file.salt)
-            .and_then(|s| s.try_into().ok())
+        let decode = |text: &str| BASE64.decode(text.as_bytes()).ok();
+        let lock = decode(&file.salt)
+            .and_then(|salt| salt.try_into().ok())
             .and_then(|salt| password_lock(password, &salt, file.cost))
             .ok_or("This backup file is damaged.")?;
-        let plain = part(&file.sealed).and_then(|s| unseal(&lock, &file.label(), &s));
+        let plain = decode(&file.sealed).and_then(|sealed| unseal(&lock, &file.label(), &sealed));
         let items: Vec<Written> = serde_json::from_slice(&plain.ok_or("That password doesn't open this backup.")?)
             .map_err(|_| "This backup needs a newer version of Envi Vault.")?;
-        let checked = |mut w: Written| {
+        let checked = |mut written: Written| {
             // Anyone can make a backup file, so its addresses are checked like those of any other file.
-            if let Body::Login { sites, .. } = &mut w.item.body {
-                *sites = sites.iter().filter_map(|s| site(s)).collect();
+            if let Body::Login { sites, .. } = &mut written.item.body {
+                *sites = sites.iter().filter_map(|text| site(text)).collect();
             }
-            Draft { item: w.item, words: w.words }
+            Draft { item: written.item, words: written.words }
         };
         let drafts = items.into_iter().map(checked).collect();
         Ok(Found { drafts, notes: vec![] })
@@ -91,20 +91,20 @@ pub fn plain_export(store: &Store, phrases: Option<&PhraseKey>) -> Result<Zeroiz
     let mut items = vec![];
     for (id, item) in store.items(false)? {
         let mut written = json!({ "type": 2, "name": item.name, "notes": item.notes, "favorite": false, "secureNote": { "type": 0 } });
-        let text = |v: &str| if v.is_empty() { Value::Null } else { v.into() };
+        let or_null = |text: &str| if text.is_empty() { Value::Null } else { text.into() };
         match &item.body {
             Body::Note => {}
             Body::Login { username, password, sites, .. } => {
-                let uris: Vec<_> = sites.iter().map(|s| json!({ "match": null, "uri": s })).collect();
+                let uris: Vec<_> = sites.iter().map(|site| json!({ "match": null, "uri": site })).collect();
                 written["type"] = 1.into();
                 written["login"] =
-                    json!({ "username": text(username), "password": text(password), "uris": uris, "totp": null });
+                    json!({ "username": or_null(username), "password": or_null(password), "uris": uris, "totp": null });
             }
             Body::Card { holder, number, expiry, code, pin } => {
                 let (month, year) = expiry.split_once('/').unwrap_or((expiry, ""));
                 written["type"] = 3.into();
-                written["card"] = json!({ "cardholderName": text(holder), "number": text(number), "code": text(code),
-                    "expMonth": text(month.trim()), "expYear": text(year.trim()), "brand": null });
+                written["card"] = json!({ "cardholderName": or_null(holder), "number": or_null(number), "code": or_null(code),
+                    "expMonth": or_null(month.trim()), "expYear": or_null(year.trim()), "brand": null });
                 if !pin.is_empty() {
                     written["fields"] = json!([{ "name": "PIN", "value": pin, "type": 1 }]);
                 }
@@ -125,14 +125,15 @@ pub fn plain_export(store: &Store, phrases: Option<&PhraseKey>) -> Result<Zeroiz
                 let more = phones
                     .iter()
                     .skip(1)
-                    .map(|p| format!("Phone: {p}"))
-                    .chain(emails.iter().skip(1).map(|e| format!("Email: {e}")));
+                    .map(|phone| format!("Phone: {phone}"))
+                    .chain(emails.iter().skip(1).map(|email| format!("Email: {email}")));
                 let more = more.chain((!birthday.is_empty()).then(|| format!("Birthday: {birthday}")));
-                let notes: Vec<_> = [item.notes.clone()].into_iter().chain(more).filter(|l| !l.is_empty()).collect();
+                let notes: Vec<_> =
+                    [item.notes.clone()].into_iter().chain(more).filter(|line| !line.is_empty()).collect();
                 written["type"] = 4.into();
                 written["notes"] = notes.join("\n").into();
-                written["identity"] = json!({ "firstName": text(first), "lastName": text(last), "phone": phones.first(),
-                    "email": emails.first(), "address1": text(address) });
+                written["identity"] = json!({ "firstName": or_null(first), "lastName": or_null(last), "phone": phones.first(),
+                    "email": emails.first(), "address1": or_null(address) });
             }
         }
         if written["type"] != 2 {

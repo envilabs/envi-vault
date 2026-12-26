@@ -1,4 +1,4 @@
-// Makes passwords. They come from the core, which uses the system's random numbers.
+// Passwords come from the core, which uses the system's random numbers.
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { Again } from "./icons";
@@ -15,14 +15,14 @@ export function Generator({ onUse, onClose }: { onUse: (password: string) => voi
   useEffect(make, [make]);
   return (
     <div className="generator">
-      <div className="made"><output>{[...made].map((c, i) => <span key={i} data-kind={/\d/.test(c) ? "digit" : /[a-z]/i.test(c) ? undefined : "sign"}>{c}</span>)}</output>
+      <div className="made"><output>{[...made].map((letter, index) => <span key={index} data-kind={/\d/.test(letter) ? "digit" : /[a-z]/i.test(letter) ? undefined : "sign"}>{letter}</span>)}</output>
         <button type="button" className="icon" aria-label="Make another" onClick={make}><Again /></button></div>
       <div className="filters" role="group" aria-label="Kind of password">
         <button type="button" aria-pressed={!words} onClick={() => setWords(false)}>Letters</button>
         <button type="button" aria-pressed={words} onClick={() => setWords(true)}>Words</button>
       </div>
-      {words ? <label className="slider"><span>{count} words</span><input type="range" min={4} max={10} value={count} onChange={(e) => setCount(+e.target.value)} /></label> : <>
-        <label className="slider"><span>{length} characters</span><input type="range" min={8} max={64} value={length} onChange={(e) => setLength(+e.target.value)} /></label>
+      {words ? <label className="slider"><span>{count} words</span><input type="range" min={4} max={10} value={count} onChange={(event) => setCount(+event.target.value)} /></label> : <>
+        <label className="slider"><span>{length} characters</span><input type="range" min={8} max={64} value={length} onChange={(event) => setLength(+event.target.value)} /></label>
         <div className="setting"><span className="names"><b>Digits</b></span><Switch on={digits} label="Digits" onChange={setDigits} /></div>
         <div className="setting"><span className="names"><b>Signs</b></span><Switch on={signs} label="Signs" onChange={setSigns} /></div>
       </>}

@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+/// What locks and opens a box. The label it is given is tied to what is inside.
+pub(crate) type Lock = XChaCha20Poly1305;
 const NONCE: usize = 24;
 /// Letters and digits that can't be mistaken for each other. 32 of them, so each carries five bits.
 const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -56,8 +58,8 @@ pub struct Keys {
 }
 
 impl fmt::Debug for Keys {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Keys(hidden)")
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Keys(hidden)")
     }
 }
 
@@ -84,13 +86,13 @@ impl VaultKey {
         HEXLOWER.encode(&mac.finalize().into_bytes())
     }
 
-    pub(crate) fn lock(&self) -> XChaCha20Poly1305 {
+    pub(crate) fn lock(&self) -> Lock {
         XChaCha20Poly1305::new((&self.key).into())
     }
 }
 
 impl PhraseKey {
-    pub(crate) fn lock(&self) -> XChaCha20Poly1305 {
+    pub(crate) fn lock(&self) -> Lock {
         XChaCha20Poly1305::new((&self.0).into())
     }
 }
@@ -164,13 +166,13 @@ impl PasswordLock {
     /// `None` when the password is wrong.
     pub fn open(&self, password: &str) -> Option<Keys> {
         let lock = self.lock(password)?;
-        let part = |name, sealed: &str| unseal(&lock, &self.label(name), &BASE64.decode(sealed.as_bytes()).ok()?);
-        let vault = VaultKey::from_bytes(&part("vault", &self.vault)?)?;
-        let phrase = PhraseKey(part("phrase", &self.phrase)?.as_slice().try_into().ok()?);
+        let open_part = |name, sealed: &str| unseal(&lock, &self.label(name), &BASE64.decode(sealed.as_bytes()).ok()?);
+        let vault = VaultKey::from_bytes(&open_part("vault", &self.vault)?)?;
+        let phrase = PhraseKey(open_part("phrase", &self.phrase)?.as_slice().try_into().ok()?);
         (vault.name() == self.name).then_some(Keys { vault, phrase })
     }
 
-    fn lock(&self, password: &str) -> Option<XChaCha20Poly1305> {
+    fn lock(&self, password: &str) -> Option<Lock> {
         let salt = BASE64.decode(self.salt.as_bytes()).ok()?.try_into().ok()?;
         password_lock(password, &salt, self.cost)
     }
@@ -188,7 +190,7 @@ pub struct Join {
     pub code: Zeroizing<String>,
     /// Lets the other device notice a typing mistake.
     pub check: String,
-    lock: XChaCha20Poly1305,
+    lock: Lock,
 }
 
 impl Join {
@@ -219,16 +221,16 @@ fn join_label(request: &str, part: &str) -> Vec<u8> {
     format!("envi-vault join v1 {request} {part}").into_bytes()
 }
 
-fn join_lock(request: &str, code: &str) -> Option<XChaCha20Poly1305> {
+fn join_lock(request: &str, code: &str) -> Option<Lock> {
     code_lock(code, &HEXLOWER.decode(request.as_bytes()).ok()?.try_into().ok()?)
 }
 
-fn code_lock(code: &str, salt: &[u8; 16]) -> Option<XChaCha20Poly1305> {
+fn code_lock(code: &str, salt: &[u8; 16]) -> Option<Lock> {
     password_lock(&code.replace('-', ""), salt, COST)
 }
 
 /// The slow step that turns something a person types into a key.
-pub(crate) fn password_lock(password: &str, salt: &[u8; 16], cost: Cost) -> Option<XChaCha20Poly1305> {
+pub(crate) fn password_lock(password: &str, salt: &[u8; 16], cost: Cost) -> Option<Lock> {
     if !cost.fair() {
         return None;
     }
@@ -244,8 +246,8 @@ pub(crate) fn password_lock(password: &str, salt: &[u8; 16], cost: Cost) -> Opti
 fn new_code(length: usize) -> Zeroizing<String> {
     let bytes = Zeroizing::new(random::<RECOVERY_KEY>());
     let mut code = Zeroizing::new(String::new());
-    for (i, byte) in bytes[..length].iter().enumerate() {
-        if i > 0 && i % 4 == 0 {
+    for (at, byte) in bytes[..length].iter().enumerate() {
+        if at > 0 && at % 4 == 0 {
             code.push('-');
         }
         // 256 is a multiple of 32, so every letter is equally likely.
@@ -258,7 +260,7 @@ fn new_code(length: usize) -> Zeroizing<String> {
 /// look like.
 fn clean(code: &str, length: usize) -> Option<Zeroizing<String>> {
     let mut clean = Zeroizing::new(String::new());
-    for letter in code.chars().filter(|c| !c.is_whitespace() && *c != '-') {
+    for letter in code.chars().filter(|letter| !letter.is_whitespace() && *letter != '-') {
         clean.push(match letter.to_ascii_uppercase() {
             'I' | 'L' => '1',
             'O' => '0',
@@ -270,7 +272,7 @@ fn clean(code: &str, length: usize) -> Option<Zeroizing<String>> {
 }
 
 /// Hides `plain` and ties it to `label`, so it can't be passed off as something else.
-pub(crate) fn seal(lock: &XChaCha20Poly1305, label: &[u8], plain: &[u8]) -> Vec<u8> {
+pub(crate) fn seal(lock: &Lock, label: &[u8], plain: &[u8]) -> Vec<u8> {
     let nonce: [u8; NONCE] = random();
     let locked = lock
         .encrypt(&XNonce::from(nonce), Payload { msg: plain, aad: label })
@@ -278,7 +280,7 @@ pub(crate) fn seal(lock: &XChaCha20Poly1305, label: &[u8], plain: &[u8]) -> Vec<
     [nonce.as_slice(), &locked].concat()
 }
 
-pub(crate) fn unseal(lock: &XChaCha20Poly1305, label: &[u8], sealed: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+pub(crate) fn unseal(lock: &Lock, label: &[u8], sealed: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
     let (nonce, locked) = sealed.split_first_chunk::<NONCE>()?;
     lock.decrypt(&XNonce::from(*nonce), Payload { msg: locked, aad: label }).ok().map(Zeroizing::new)
 }
@@ -305,10 +307,10 @@ mod tests {
             change(&mut other);
             other.open("a long master password")
         };
-        assert!(changed(|l| std::mem::swap(&mut l.vault, &mut l.phrase)).is_none());
-        assert!(changed(|l| l.name = "00".repeat(16)).is_none());
-        assert!(changed(|l| l.cost.memory = 8).is_none(), "a weaker lock is refused");
-        assert!(changed(|l| l.cost.memory = u32::MAX).is_none());
+        assert!(changed(|lock| std::mem::swap(&mut lock.vault, &mut lock.phrase)).is_none());
+        assert!(changed(|lock| lock.name = "00".repeat(16)).is_none());
+        assert!(changed(|lock| lock.cost.memory = 8).is_none(), "a weaker lock is refused");
+        assert!(changed(|lock| lock.cost.memory = u32::MAX).is_none());
         assert_ne!(PasswordLock::new(&keys, "a long master password"), lock);
     }
 

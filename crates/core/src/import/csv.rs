@@ -44,41 +44,47 @@ const NOISE: &[&str] = &[
 pub(super) fn read(text: &str, mut reading: Reading) -> Result<Found, String> {
     let unknown = "That file isn't one we know. Export a CSV or JSON file from the other app.";
     let mut file = ::csv::ReaderBuilder::new().flexible(true).from_reader(text.as_bytes());
-    let plain = |h: &str| h.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+    let plain =
+        |title: &str| title.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
     let titles: Vec<_> = file.headers().map_err(|_| unknown)?.iter().map(str::to_owned).collect();
-    let names: Vec<_> = titles.iter().map(|t| plain(t)).collect();
-    if !names.iter().any(|n| PASSWORD.contains(&n.as_str()) || NUMBER.contains(&n.as_str())) {
+    let names: Vec<_> = titles.iter().map(|title| plain(title)).collect();
+    if !names.iter().any(|name| PASSWORD.contains(&name.as_str()) || NUMBER.contains(&name.as_str())) {
         return Err(unknown.into());
     }
     let known = [NAME, SITE, USER, PASSWORD, NOTES, CODES, HOLDER, NUMBER, EXPIRY, CODE, NOISE];
     for row in file.records() {
         let row = row.map_err(|_| unknown)?;
         let first = |of: &[&str]| {
-            let cell =
-                |n: &&str| names.iter().position(|name| name == n).and_then(|i| row.get(i)).filter(|v| !v.is_empty());
+            let cell = |wanted: &&str| {
+                names
+                    .iter()
+                    .position(|name| name == wanted)
+                    .and_then(|at| row.get(at))
+                    .filter(|value| !value.is_empty())
+            };
             of.iter().find_map(cell).unwrap_or_default().to_owned()
         };
         // Dashlane numbers its extra user names, and others add columns of their own.
         let extra = names.iter().zip(&titles).zip(row.iter());
-        let extra = extra.filter(|((n, _), _)| !known.iter().any(|k| k.contains(&n.as_str())));
+        let extra = extra.filter(|((name, _), _)| !known.iter().any(|columns| columns.contains(&name.as_str())));
         let mut extra: Vec<_> = extra.map(|((_, title), value)| (title.clone(), value.to_owned())).collect();
         reading.codes += usize::from(!first(CODES).is_empty());
-        let (site, username, password) = (first(SITE), first(USER), first(PASSWORD));
+        let (site, username, password, number) = (first(SITE), first(USER), first(PASSWORD), first(NUMBER));
         let mut given = Given { name: first(NAME), notes: first(NOTES), ..Given::default() };
         // LastPass writes its notes as logins for the site "http://sn".
-        if !first(NUMBER).is_empty() {
+        if !number.is_empty() {
             given.kind = "card".into();
             (given.holder, given.expiry) = (first(HOLDER), first(EXPIRY));
-            (given.number, given.code) = (Some(first(NUMBER)), Some(first(CODE)));
+            (given.number, given.code) = (Some(number), Some(first(CODE)));
         } else if site == "http://sn" || (site.is_empty() && username.is_empty() && password.is_empty()) {
-            if given.notes.is_empty() && extra.iter().all(|(_, v)| v.is_empty()) {
+            if given.notes.is_empty() && extra.iter().all(|(_, value)| value.is_empty()) {
                 continue;
             }
             given.kind = "note".into();
         } else {
             given.kind = "login".into();
             // Proton Pass has both.
-            let email = names.iter().position(|n| n == "email").and_then(|i| row.get(i)).unwrap_or_default();
+            let email = names.iter().position(|name| name == "email").and_then(|at| row.get(at)).unwrap_or_default();
             if email != username {
                 extra.push(("Email".into(), email.into()));
             }

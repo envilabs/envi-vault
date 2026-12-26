@@ -27,16 +27,16 @@ export function EditItem({ id, kind, onBack, onSaved, onRemoved }: { id?: string
   }, [id, onBack]);
   useEffect(() => {
     if (!touched) return;
-    const stay = (e: BeforeUnloadEvent) => e.preventDefault();
+    const stay = (event: BeforeUnloadEvent) => event.preventDefault();
     addEventListener("beforeunload", stay);
     return () => removeEventListener("beforeunload", stay);
   }, [touched]);
   const words = given?.words;
   useEffect(() => {
     if (!words?.trim()) return setCheck(null);
-    let now = true;
-    api.checkWords(words).then((c) => now && setCheck(c), () => {});
-    return () => void (now = false);
+    let current = true;
+    api.checkWords(words).then((checked) => current && setCheck(checked), () => {});
+    return () => void (current = false);
   }, [words]);
   if (!given) return <Page title="Edit" onBack={onBack}>{null}</Page>;
 
@@ -45,8 +45,8 @@ export function EditItem({ id, kind, onBack, onSaved, onRemoved }: { id?: string
     setGiven({ ...given, ...change });
   };
   const leave = () => (!touched || confirm("Leave without saving?")) && onBack();
-  const save = (e: FormEvent) => {
-    e.preventDefault();
+  const save = (event: FormEvent) => {
+    event.preventDefault();
     void run(async () => {
       const saved = await api.save(id ?? null, given, given.words === undefined ? undefined : master);
       setTouched(false);
@@ -54,18 +54,18 @@ export function EditItem({ id, kind, onBack, onSaved, onRemoved }: { id?: string
     });
   };
   const text = (name: "username" | "holder" | "expiry" | "birthday", label: string, more = {}) =>
-    <Field label={label} value={given[name] ?? ""} onChange={(v) => set({ [name]: v })} {...more} />;
+    <Field label={label} value={given[name] ?? ""} onChange={(value) => set({ [name]: value })} {...more} />;
   const secret = (name: Protected, label: string, more = {}) => has.includes(name) && given[name] === undefined
     ? <Kept label={label} onChange={() => set({ [name]: "" })} />
-    : <SecretField label={label} value={given[name] ?? ""} onChange={(v) => set({ [name]: v })} {...more} />;
-  const list = (name: "sites" | "addresses" | "phones" | "emails", label: string, more = {}) => <Several label={label} values={given[name] ?? []} onChange={(v) => set({ [name]: v })} {...more} />;
+    : <SecretField label={label} value={given[name] ?? ""} onChange={(value) => set({ [name]: value })} {...more} />;
+  const list = (name: "sites" | "addresses" | "phones" | "emails", label: string, more = {}) => <Several label={label} values={given[name] ?? []} onChange={(values) => set({ [name]: values })} {...more} />;
   const known = [given.username ?? "", given.name ?? "", ...(given.sites ?? [])].filter(Boolean);
 
   return (
     <Page title={id ? "Edit" : `New ${kindNames[given.type].toLowerCase()}`} onBack={leave}>
       {!id && (
         <div className="kinds" role="group" aria-label="Kind">
-          {kinds.map((k) => <button key={k} type="button" aria-pressed={given.type === k} onClick={() => { setGiven({ ...given, type: k, password: k === "login" ? given.password ?? "" : undefined, words: k === "phrase" ? given.words ?? "" : undefined }); }}><KindIcon of={k} />{kindNames[k]}</button>)}
+          {kinds.map((choice) => <button key={choice} type="button" aria-pressed={given.type === choice} onClick={() => { setGiven({ ...given, type: choice, password: choice === "login" ? given.password ?? "" : undefined, words: choice === "phrase" ? given.words ?? "" : undefined }); }}><KindIcon of={choice} />{kindNames[choice]}</button>)}
         </div>
       )}
       <form onSubmit={save}>
@@ -124,12 +124,12 @@ const Kept = ({ label, onChange }: { label: string; onChange: () => void }) => (
   </div>
 );
 
-function Several({ label, values, onChange, ...more }: { label: string; values: string[]; onChange: (v: string[]) => void; inputMode?: "tel" | "email" | "url"; placeholder?: string }) {
+function Several({ label, values, onChange, ...more }: { label: string; values: string[]; onChange: (values: string[]) => void; inputMode?: "tel" | "email" | "url"; placeholder?: string }) {
   const shown = values.length ? values : [""];
   return (
     <div className="several">
-      {shown.map((value, i) => <Field key={i} label={i ? `${label} ${i + 1}` : label} value={value} onChange={(v) => onChange(shown.map((old, n) => (n === i ? v : old)))} {...more}>
-        {i === shown.length - 1 && value && <button type="button" className="icon" aria-label={`Add another ${label.toLowerCase()}`} onClick={() => onChange([...shown, ""])}><Plus /></button>}
+      {shown.map((value, index) => <Field key={index} label={index ? `${label} ${index + 1}` : label} value={value} onChange={(next) => onChange(shown.map((old, at) => (at === index ? next : old)))} {...more}>
+        {index === shown.length - 1 && value && <button type="button" className="icon" aria-label={`Add another ${label.toLowerCase()}`} onClick={() => onChange([...shown, ""])}><Plus /></button>}
       </Field>)}
     </div>
   );

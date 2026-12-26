@@ -23,13 +23,13 @@ const hash = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).
 const rules = () => /Content-Security-Policy: (.*)/.exec(readFileSync(join(dist, "_headers"), "utf8"))![1]!.trim();
 
 function built(): Release {
-  const files = readdirSync(dist, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && f.name !== "_headers")
-    .map((f) => join(f.parentPath, f.name)).sort();
+  const files = readdirSync(dist, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name !== "_headers")
+    .map((entry) => join(entry.parentPath, entry.name)).sort();
   return {
     version: JSON.parse(readFileSync(join(root, "web/package.json"), "utf8")).version,
     rust: /channel = "(.+)"/.exec(readFileSync(join(root, "rust-toolchain.toml"), "utf8"))![1]!,
     rules: rules(),
-    files: Object.fromEntries(files.map((f) => [f.slice(dist.length).replace("/index.html", "/"), hash(readFileSync(f))])),
+    files: Object.fromEntries(files.map((file) => [file.slice(dist.length).replace("/index.html", "/"), hash(readFileSync(file))])),
   };
 }
 
@@ -41,7 +41,7 @@ function signed(): Release {
 }
 
 function differences(found: Record<string, string>, wanted: Record<string, string>) {
-  return [...new Set([...Object.keys(found), ...Object.keys(wanted)])].filter((f) => found[f] !== wanted[f]);
+  return [...new Set([...Object.keys(found), ...Object.keys(wanted)])].filter((path) => found[path] !== wanted[path]);
 }
 
 /** Problems with the live website, if any. */
@@ -82,7 +82,7 @@ if (command === "keys") {
   const release = signed();
   // A new version may be on its way out. A real problem is still there after a few minutes.
   for (let round = 1; ; round++) {
-    const problems = await look(release).catch((e) => [String(e)]);
+    const problems = await look(release).catch((problem) => [String(problem)]);
     if (!problems.length) break;
     if (round === 4) throw new Error(`${site} is not version ${release.version}:\n${problems.join("\n")}`);
     await new Promise((done) => setTimeout(done, 90_000));

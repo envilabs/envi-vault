@@ -6,19 +6,24 @@ use crate::item::Given;
 /// Undoes the format's escapes, and splits where `by` stands without one.
 fn split(text: &str, by: char) -> Vec<String> {
     let (mut parts, mut letters) = (vec![String::new()], text.chars());
-    while let Some(c) = letters.next() {
+    while let Some(letter) = letters.next() {
         let part = parts.last_mut().expect("there is always one");
-        match c {
+        match letter {
             '\\' => match letters.next() {
                 Some('n' | 'N') => part.push('\n'),
                 Some(other) => part.push(other),
                 None => {}
             },
-            c if c == by => parts.push(String::new()),
-            c => part.push(c),
+            letter if letter == by => parts.push(String::new()),
+            letter => part.push(letter),
         }
     }
     parts
+}
+
+/// One value, with the format's escapes undone.
+fn unescape(text: &str) -> String {
+    split(text, '\0').remove(0)
 }
 
 pub(super) fn read(text: &str, mut reading: Reading) -> Result<Found, String> {
@@ -31,7 +36,7 @@ pub(super) fn read(text: &str, mut reading: Reading) -> Result<Found, String> {
         // "item1.TEL;type=CELL" is a phone number.
         let name = name.split(';').next().unwrap_or(name);
         let name = name.rsplit('.').next().unwrap_or(name).to_ascii_uppercase();
-        let plain = || split(value, '\0').remove(0);
+        let plain = || unescape(value);
         match name.as_str() {
             "BEGIN" => {
                 given = Given { kind: "contact".into(), ..Given::default() };
@@ -41,14 +46,14 @@ pub(super) fn read(text: &str, mut reading: Reading) -> Result<Found, String> {
             "N" if given.name.is_empty() => {
                 // Family name; given name; middle names; before; after.
                 let parts = split(value, ';');
-                let order = [3, 1, 2, 0, 4].into_iter().filter_map(|i| parts.get(i)).filter(|p| !p.is_empty());
+                let order = [3, 1, 2, 0, 4].into_iter().filter_map(|at| parts.get(at)).filter(|part| !part.is_empty());
                 given.name = order.cloned().collect::<Vec<_>>().join(" ");
             }
             "TEL" => given.phones.push(plain().trim_start_matches("tel:").into()),
             "EMAIL" => given.emails.push(plain()),
             "ADR" => {
                 let address =
-                    split(value, ';').into_iter().filter(|p| !p.trim().is_empty()).collect::<Vec<_>>().join("\n");
+                    split(value, ';').into_iter().filter(|part| !part.trim().is_empty()).collect::<Vec<_>>().join("\n");
                 if given.address.is_empty() { given.address = address } else { extra.push(("Address".into(), address)) }
             }
             "BDAY" => given.birthday = plain(),

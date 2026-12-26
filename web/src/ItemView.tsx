@@ -25,7 +25,7 @@ export function ItemView({ id, line, onBack, onEdit, tell }: { id: string; line:
     api.item(id).then(setItem, () => {});
     if (line.type === "login") {
       api.health().then(({ weak, reused }) => {
-        const others = (reused.find((g) => g.includes(id))?.length ?? 1) - 1;
+        const others = (reused.find((group) => group.includes(id))?.length ?? 1) - 1;
         setWarning(others ? `${others === 1 ? "Another item uses" : `${others} other items use`} the same password.` : weak.includes(id) ? "This password is easy to guess." : "");
       }, () => {});
     }
@@ -53,9 +53,9 @@ export function ItemView({ id, line, onBack, onEdit, tell }: { id: string; line:
         {text("Name on card", item.holder)}
         {text("Expires", item.expiry)}
         {extra.map(([which, label]) => secret(which, label))}
-        {item.addresses.map((a) => text("Public address", a))}
-        {item.phones.map((p) => text("Phone", p, `tel:${p.replace(/[^\d+]/g, "")}`))}
-        {item.emails.map((e) => text("Email", e, `mailto:${encodeURIComponent(e)}`))}
+        {item.addresses.map((address) => text("Public address", address))}
+        {item.phones.map((phone) => text("Phone", phone, `tel:${phone.replace(/[^\d+]/g, "")}`))}
+        {item.emails.map((email) => text("Email", email, `mailto:${encodeURIComponent(email)}`))}
         {text("Address", item.address)}
         {text("Birthday", item.birthday)}
       </dl>
@@ -63,7 +63,7 @@ export function ItemView({ id, line, onBack, onEdit, tell }: { id: string; line:
       {item.old.length > 0 && (
         <details>
           <summary>Old passwords</summary>
-          <dl className="rows">{item.old.map((until, n) => secret(`old ${n}`, `Until ${day(until)}`))}</dl>
+          <dl className="rows">{item.old.map((until, index) => secret(`old ${index}`, `Until ${day(until)}`))}</dl>
         </details>
       )}
       <p className="note end">Last changed {day(item.changedAt)}</p>
@@ -88,7 +88,7 @@ function Secret({ id, which, label, tell, version }: { id: string; which: string
   useEffect(() => setShown(null), [version, setShown]);
   return (
     <Row label={label} copy={() => api.copyField(id, which)} tell={tell} action={
-      <button className="icon" aria-label={shown === null ? `Show ${label.toLowerCase()}` : `Hide ${label.toLowerCase()}`} onClick={() => (shown === null ? api.field(id, which).then(setShown, (e) => tell(says(e))) : setShown(null))}>
+      <button className="icon" aria-label={shown === null ? `Show ${label.toLowerCase()}` : `Hide ${label.toLowerCase()}`} onClick={() => (shown === null ? api.field(id, which).then(setShown, (problem) => tell(says(problem))) : setShown(null))}>
         {shown === null ? <Eye /> : <EyeOff />}
       </button>
     }>
@@ -121,11 +121,11 @@ function Phrase({ item, tell }: { item: Item; tell: Tell }) {
   const words = shown.words.split(" ");
   return (
     <div className="shown">
-      {words.length > 1 ? <ol className="phrase">{words.map((w, i) => <li key={i}><span>{w}</span></li>)}</ol> : <output className="long-code">{shown.words}</output>}
+      {words.length > 1 ? <ol className="phrase">{words.map((word, index) => <li key={index}><span>{word}</span></li>)}</ol> : <output className="long-code">{shown.words}</output>}
       {shown.passphrase && <p>Extra passphrase: <code>{shown.passphrase}</code></p>}
       <div className="buttons">
         <button className="button" onClick={() => setShown(null)}>Hide</button>
-        <button className="button" onClick={() => api.copyText(shown.words, true).then(() => tell("Copied. Other apps on this device could read it."), (e) => tell(says(e)))}>Copy</button>
+        <button className="button" onClick={() => api.copyText(shown.words, true).then(() => tell("Copied. Other apps on this device could read it."), (problem) => tell(says(problem)))}>Copy</button>
       </div>
       <p className="note">Keep a copy on paper too. For large amounts, use a hardware wallet and keep its words off every computer.</p>
     </div>

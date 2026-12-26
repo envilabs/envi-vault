@@ -17,7 +17,7 @@ export function Start({ email, onDone }: { email: string; onDone: () => void }) 
     setProblem("");
     setBegin(null);
     setStep({ at: "begin" });
-    await api.begin().then(setBegin, (e) => setProblem(says(e)));
+    await api.begin().then(setBegin, (problem) => setProblem(says(problem)));
   }, [setProblem]);
   useEffect(() => void start(), [start]);
 
@@ -25,7 +25,7 @@ export function Start({ email, onDone }: { email: string; onDone: () => void }) 
   useEffect(() => {
     if (!waiting) return;
     let timer = 0;
-    const ask = () => api.joined().then((yes) => (yes ? setStep({ at: "finish", recovered: false }) : (timer = window.setTimeout(ask, 2000))), (e) => setProblem(says(e)));
+    const ask = () => api.joined().then((yes) => (yes ? setStep({ at: "finish", recovered: false }) : (timer = window.setTimeout(ask, 2000))), (problem) => setProblem(says(problem)));
     timer = window.setTimeout(ask, 2000);
     return () => clearTimeout(timer);
   }, [waiting, setProblem]);
@@ -43,7 +43,7 @@ export function Start({ email, onDone }: { email: string; onDone: () => void }) 
   if (begin.state === "first") return (
     <Page title="Choose a master password" onBack={signOut}>
       <p>It opens your Vault and is never sent to us, so we can't reset it. Use one that you don't use anywhere else.</p>
-      <NewPassword label="Master password" button="Continue" busy={busy} problem={problem} onSet={(p) => run(async () => setStep({ at: "recovery key", code: await api.create(p) }))} />
+      <NewPassword label="Master password" button="Continue" busy={busy} problem={problem} onSet={(password) => run(async () => setStep({ at: "recovery key", code: await api.create(password) }))} />
       <p className="note">Signed in as {email}</p>
     </Page>
   );
@@ -61,7 +61,7 @@ export function Start({ email, onDone }: { email: string; onDone: () => void }) 
   if (step.at === "forgot") return (
     <Page title="Choose a new master password" onBack={() => { setProblem(""); setStep({ at: "finish", recovered: true }); }}>
       <p>It replaces the old one on all your devices.</p>
-      <NewPassword label="New master password" button="Save and open" busy={busy} problem={problem} onSet={(p) => run(async () => { await api.finish(p, true); onDone(); })} />
+      <NewPassword label="New master password" button="Save and open" busy={busy} problem={problem} onSet={(password) => run(async () => { await api.finish(password, true); onDone(); })} />
     </Page>
   );
   if (step.at === "start over") return (

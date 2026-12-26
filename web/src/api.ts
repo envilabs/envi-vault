@@ -75,7 +75,7 @@ addEventListener("focus", clear);
 
 /** Safari only allows copying during a tap, so it gets a promise of the text instead of waiting for it. */
 async function copy(text: Promise<string>, secret = true) {
-  const blob = text.then((t) => new Blob([t], { type: "text/plain" }));
+  const blob = text.then((plain) => new Blob([plain], { type: "text/plain" }));
   // Without this a failed look-up is also reported as an error nobody handled.
   blob.catch(() => {});
   await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]).catch(async () => {
@@ -171,7 +171,7 @@ const used = () => {
   told = Date.now();
   void ask("used");
 };
-["pointerdown", "keydown"].forEach((e) => addEventListener(e, used, { passive: true }));
+["pointerdown", "keydown"].forEach((event) => addEventListener(event, used, { passive: true }));
 addEventListener("online", () => void ask("wake"));
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;

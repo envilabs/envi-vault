@@ -5,9 +5,9 @@ import { Setting } from "./parts";
 type Prompt = Event & { prompt: () => Promise<{ outcome: "accepted" | "dismissed" }> };
 let prompt: Prompt | null = null;
 const told = new Set<() => void>();
-addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  prompt = e as Prompt;
+addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  prompt = event as Prompt;
   told.forEach((run) => run());
 });
 addEventListener("appinstalled", () => {

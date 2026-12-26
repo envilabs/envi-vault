@@ -9,8 +9,8 @@ const LOCKED: &str = "That export is locked. Export it again without a password.
 
 fn text(value: &Value) -> String {
     match value {
-        Value::String(s) => s.clone(),
-        Value::Number(n) => n.to_string(),
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
         _ => String::new(),
     }
 }
@@ -40,14 +40,15 @@ fn bitwarden(file: &Value, mut reading: Reading) -> Result<Found, String> {
             continue;
         }
         let mut given = Given { name: text(&item["name"]), notes: text(&item["notes"]), ..Given::default() };
-        let mut extra: Vec<_> = list(&item["fields"]).iter().map(|f| (text(&f["name"]), text(&f["value"]))).collect();
+        let mut extra: Vec<_> =
+            list(&item["fields"]).iter().map(|field| (text(&field["name"]), text(&field["value"]))).collect();
         match item["type"].as_u64() {
             Some(1) => {
                 let login = &item["login"];
                 reading.codes += usize::from(!text(&login["totp"]).is_empty());
                 given.kind = "login".into();
                 (given.username, given.password) = (text(&login["username"]), Some(text(&login["password"])));
-                given.sites = list(&login["uris"]).iter().map(|u| text(&u["uri"])).collect();
+                given.sites = list(&login["uris"]).iter().map(|uri| text(&uri["uri"])).collect();
             }
             Some(3) => {
                 let card = &item["card"];
@@ -67,7 +68,12 @@ fn bitwarden(file: &Value, mut reading: Reading) -> Result<Found, String> {
             Some(4) => {
                 let who = &item["identity"];
                 let join = |names: &[&str], by: &str| {
-                    names.iter().map(|n| text(&who[*n])).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(by)
+                    names
+                        .iter()
+                        .map(|name| text(&who[*name]))
+                        .filter(|part| !part.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(by)
                 };
                 given.kind = "contact".into();
                 let name = join(&["firstName", "middleName", "lastName"], " ");
@@ -91,7 +97,8 @@ fn bitwarden(file: &Value, mut reading: Reading) -> Result<Found, String> {
                 given.kind = "note".into();
                 if kind == Some(5) {
                     extra.extend(
-                        ["privateKey", "publicKey", "keyFingerprint"].map(|n| (n.into(), text(&item["sshKey"][n]))),
+                        ["privateKey", "publicKey", "keyFingerprint"]
+                            .map(|name| (name.into(), text(&item["sshKey"][name]))),
                     );
                 }
             }
@@ -102,8 +109,8 @@ fn bitwarden(file: &Value, mut reading: Reading) -> Result<Found, String> {
 }
 
 fn proton(file: &Value, mut reading: Reading) -> Result<Found, String> {
-    let vaults = file["vaults"].as_object().into_iter().flat_map(|v| v.values());
-    for item in vaults.flat_map(|v| list(&v["items"])) {
+    let vaults = file["vaults"].as_object().into_iter().flat_map(|vaults| vaults.values());
+    for item in vaults.flat_map(|vault| list(&vault["items"])) {
         // 1 is in use, 2 is in the trash.
         if item["state"] == 2 {
             reading.trashed += 1;
@@ -153,9 +160,9 @@ fn proton(file: &Value, mut reading: Reading) -> Result<Found, String> {
                 given.birthday = text(&content["birthdate"]);
                 let parts = ["streetAddress", "city", "stateOrProvince", "zipOrPostalCode", "countryOrRegion"];
                 given.address = parts
-                    .map(|n| text(&content[n]))
+                    .map(|name| text(&content[name]))
                     .into_iter()
-                    .filter(|t| !t.is_empty())
+                    .filter(|part| !part.is_empty())
                     .collect::<Vec<_>>()
                     .join("\n");
                 let used = ["phoneNumber", "email", "birthdate"];
@@ -163,8 +170,8 @@ fn proton(file: &Value, mut reading: Reading) -> Result<Found, String> {
                     .as_object()
                     .into_iter()
                     .flatten()
-                    .filter(|(n, _)| !parts.contains(&n.as_str()) && !used.contains(&n.as_str()));
-                extra.extend(rest.map(|(n, v)| (n.clone(), text(v))));
+                    .filter(|(name, _)| !parts.contains(&name.as_str()) && !used.contains(&name.as_str()));
+                extra.extend(rest.map(|(name, value)| (name.clone(), text(value))));
             }
             _ => {
                 given.kind = "note".into();

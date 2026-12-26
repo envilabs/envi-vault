@@ -7,7 +7,7 @@ import { Back, Copy, Done, Eye, EyeOff, Forward } from "./icons";
 export function Page({ title, onBack, action, children }: { title: ReactNode; onBack?: () => void; action?: ReactNode; children: ReactNode }) {
   useEffect(() => {
     if (!onBack) return;
-    const leave = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && onBack();
+    const leave = (event: KeyboardEvent) => event.key === "Escape" && !event.defaultPrevented && onBack();
     addEventListener("keydown", leave);
     return () => removeEventListener("keydown", leave);
   }, [onBack]);
@@ -23,13 +23,13 @@ export function Page({ title, onBack, action, children }: { title: ReactNode; on
   );
 }
 
-type FieldProps = { label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string; autoFocus?: boolean; long?: boolean; inputMode?: "numeric" | "tel" | "email" | "url"; children?: ReactNode };
+type FieldProps = { label: string; value: string; onChange: (value: string) => void; type?: string; placeholder?: string; autoFocus?: boolean; long?: boolean; inputMode?: "numeric" | "tel" | "email" | "url"; children?: ReactNode };
 export function Field({ label, value, onChange, long, children, ...rest }: FieldProps) {
   const same = { ...rest, value, "aria-label": label, spellCheck: false, autoComplete: "off", autoCapitalize: "off", autoCorrect: "off" };
   return (
     <label className="field">
       <span>{label}</span>
-      {long ? <textarea {...same} rows={4} onChange={(e) => onChange(e.target.value)} /> : <span className="with"><input {...same} onChange={(e) => onChange(e.target.value)} />{children}</span>}
+      {long ? <textarea {...same} rows={4} onChange={(event) => onChange(event.target.value)} /> : <span className="with"><input {...same} onChange={(event) => onChange(event.target.value)} />{children}</span>}
     </label>
   );
 }
@@ -59,13 +59,13 @@ export function useWork() {
     setProblem("");
     try {
       await work();
-    } catch (e) {
-      if (here.current) setProblem(says(e));
+    } catch (problem) {
+      if (here.current) setProblem(says(problem));
     }
     if (here.current) setBusy(false);
   }
-  const submit = (work: () => Promise<unknown>) => (e: FormEvent) => {
-    e.preventDefault();
+  const submit = (work: () => Promise<unknown>) => (event: FormEvent) => {
+    event.preventDefault();
     void run(work);
   };
   return { busy, problem, setProblem, run, submit };
@@ -81,7 +81,7 @@ export function CopyButton({ what, copy, onProblem }: { what: string; copy: () =
     return () => clearTimeout(timer);
   }, [done]);
   return (
-    <button type="button" className="icon copy" data-done={done || undefined} aria-label={done ? `${what} copied` : `Copy ${what}`} onClick={(e) => { e.stopPropagation(); copy().then(() => setDone(true), (p) => onProblem?.(says(p))); }}>
+    <button type="button" className="icon copy" data-done={done || undefined} aria-label={done ? `${what} copied` : `Copy ${what}`} onClick={(event) => { event.stopPropagation(); copy().then(() => setDone(true), (problem) => onProblem?.(says(problem))); }}>
       {done ? <Done /> : <Copy />}
     </button>
   );
@@ -93,9 +93,9 @@ export function Strength({ password, known }: { password: string; known?: string
   const [level, setLevel] = useState(0);
   const words = known?.join("\n") ?? "";
   useEffect(() => {
-    let now = true;
-    if (password) api.strength(password, words.split("\n").filter(Boolean)).then((n) => now && setLevel(n), () => {});
-    return () => void (now = false);
+    let current = true;
+    if (password) api.strength(password, words.split("\n").filter(Boolean)).then((level) => current && setLevel(level), () => {});
+    return () => void (current = false);
   }, [password, words]);
   return (
     <div className="strength" data-level={password ? level : undefined}>
@@ -112,8 +112,8 @@ export function NewPassword({ label, button, busy, problem, onSet }: { label: st
   const [again, setAgain] = useState("");
   const [say, setSay] = useState("");
   return (
-    <form onSubmit={async (e) => {
-      e.preventDefault();
+    <form onSubmit={async (event) => {
+      event.preventDefault();
       if (password.length < SHORTEST) return setSay(`Use at least ${SHORTEST} characters.`);
       if ((await api.strength(password)) < 3) return setSay("That's too easy to guess. Four or more random words work well.");
       if (password !== again) return setSay("The two passwords aren't the same.");
@@ -129,7 +129,7 @@ export function NewPassword({ label, button, busy, problem, onSet }: { label: st
   );
 }
 
-export function MasterPassword({ value, onChange, autoFocus }: { value: string; onChange: (v: string) => void; autoFocus?: boolean }) {
+export function MasterPassword({ value, onChange, autoFocus }: { value: string; onChange: (value: string) => void; autoFocus?: boolean }) {
   return <SecretField label="Master password" value={value} onChange={onChange} autoFocus={autoFocus} />;
 }
 
@@ -151,13 +151,13 @@ export function Recovery({ code, button, problem, busy, onSaved }: { code: strin
   return (
     <>
       <p>If you forget your master password or lose every device, only this key opens your Vault. We don't have it and can't replace it.</p>
-      <output className="long-code">{code.split(/(?<=-)/).map((g, i) => <span key={i}>{g}</span>)}</output>
+      <output className="long-code">{code.split(/(?<=-)/).map((group, index) => <span key={index}>{group}</span>)}</output>
       <div className="buttons">
-        <button className="button" onClick={() => api.copyText(code).then(() => setSay("Copied"), (e) => setSay(says(e)))}>{say || "Copy"}</button>
+        <button className="button" onClick={() => api.copyText(code).then(() => setSay("Copied"), (problem) => setSay(says(problem)))}>{say || "Copy"}</button>
         <button className="button" onClick={() => print()}>Print</button>
       </div>
       <p className="note">Keep it on paper, somewhere safe. Anyone who has it and gets into your Envi account can open your Vault.</p>
-      <label className="check"><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />I saved my recovery key</label>
+      <label className="check"><input type="checkbox" checked={saved} onChange={(event) => setSaved(event.target.checked)} />I saved my recovery key</label>
       <Problem>{problem}</Problem>
       <button className="button accent" disabled={!saved || busy} onClick={onSaved}>{button}</button>
     </>
