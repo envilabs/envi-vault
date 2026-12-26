@@ -21,15 +21,15 @@ let opened: Promise<IDBDatabase> | undefined;
 
 function open() {
   opened ??= new Promise((done, failed) => {
-    const asked = indexedDB.open("vault", 1);
-    asked.onupgradeneeded = () => asked.result.createObjectStore(STORE);
-    asked.onsuccess = () => {
+    const request = indexedDB.open("vault", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+    request.onsuccess = () => {
       // Lets another tab sign out or update.
-      asked.result.onversionchange = () => asked.result.close();
-      asked.result.onclose = () => (opened = undefined);
-      done(asked.result);
+      request.result.onversionchange = () => request.result.close();
+      request.result.onclose = () => (opened = undefined);
+      done(request.result);
     };
-    asked.onerror = () => {
+    request.onerror = () => {
       opened = undefined;
       failed("This browser doesn't let the app keep anything. Private windows can cause this.");
     };
@@ -37,32 +37,32 @@ function open() {
   return opened;
 }
 
-const finished = (work: IDBTransaction) => new Promise<void>((done, failed) => {
-  work.oncomplete = () => done();
-  work.onabort = work.onerror = () => failed("This browser couldn't save the change. It may be out of space.");
+const finished = (transaction: IDBTransaction) => new Promise<void>((done, failed) => {
+  transaction.oncomplete = () => done();
+  transaction.onabort = transaction.onerror = () => failed("This browser couldn't save the change. It may be out of space.");
 });
 
 export async function get<K extends keyof Everything>(name: K): Promise<Everything[K] | undefined> {
-  const asked = (await open()).transaction(STORE).objectStore(STORE).get(name);
+  const request = (await open()).transaction(STORE).objectStore(STORE).get(name);
   return new Promise((done, failed) => {
-    asked.onsuccess = () => done(asked.result);
-    asked.onerror = () => failed("This browser couldn't open your Vault.");
+    request.onsuccess = () => done(request.result);
+    request.onerror = () => failed("This browser couldn't open your Vault.");
   });
 }
 
 /** Saves all of it or none of it. */
 export async function put(values: Partial<Everything>) {
-  const work = (await open()).transaction(STORE, "readwrite", { durability: "strict" });
-  for (const [name, value] of Object.entries(values)) work.objectStore(STORE).put(value, name);
-  await finished(work);
+  const transaction = (await open()).transaction(STORE, "readwrite", { durability: "strict" });
+  for (const [name, value] of Object.entries(values)) transaction.objectStore(STORE).put(value, name);
+  await finished(transaction);
 }
 
 /** Everything, or only what is named. */
 export async function forget(...names: (keyof Everything)[]) {
-  const work = (await open()).transaction(STORE, "readwrite", { durability: "strict" });
-  if (names.length) names.forEach((name) => work.objectStore(STORE).delete(name));
-  else work.objectStore(STORE).clear();
-  await finished(work);
+  const transaction = (await open()).transaction(STORE, "readwrite", { durability: "strict" });
+  if (names.length) names.forEach((name) => transaction.objectStore(STORE).delete(name));
+  else transaction.objectStore(STORE).clear();
+  await finished(transaction);
 }
 
 export const random = (size: number) => crypto.getRandomValues(new Uint8Array(size));
