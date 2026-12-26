@@ -68,15 +68,19 @@ impl Reading {
                 }
             }
         }
-        notes
-            .extend(extra.into_iter().filter(|(_, v)| !v.trim().is_empty()).map(|(k, v)| format!("{k}: {}", v.trim())));
-        given.notes = notes.into_iter().filter(|n| !n.is_empty()).collect::<Vec<_>>().join("\n");
+        notes.extend(
+            extra
+                .into_iter()
+                .filter(|(_, value)| !value.trim().is_empty())
+                .map(|(name, value)| format!("{name}: {}", value.trim())),
+        );
+        given.notes = notes.into_iter().filter(|note| !note.is_empty()).collect::<Vec<_>>().join("\n");
         if given.name.trim().is_empty() && given.username.is_empty() && given.sites.is_empty() && given.kind == "login"
         {
             given.name = "Imported password".into();
         }
         let words = given.new_words();
-        let sealed = words.as_ref().map(|w| (String::new(), w.words.split_whitespace().count()));
+        let sealed = words.as_ref().map(|words| (String::new(), words.words.split_whitespace().count()));
         match Item::from_given(&given, None, sealed, self.now) {
             Ok(item) => self.found.drafts.push(Draft { item, words }),
             Err(_) => self.failed += 1,
@@ -85,9 +89,9 @@ impl Reading {
 
     fn done(self) -> Result<Found, String> {
         let Self { mut found, codes, trashed, failed, .. } = self;
-        let mut note = |n: usize, one: &str, many: &str| {
-            if n > 0 {
-                found.notes.push(if n == 1 { format!("1 {one}") } else { format!("{n} {many}") });
+        let mut note = |count: usize, one: &str, many: &str| {
+            if count > 0 {
+                found.notes.push(if count == 1 { format!("1 {one}") } else { format!("{count} {many}") });
             }
         };
         note(
@@ -132,7 +136,7 @@ pub fn read_file(bytes: &[u8], now: u64) -> Result<Found, String> {
 fn read_zip(bytes: &[u8], reading: Reading) -> Result<Found, String> {
     let unknown = || "That zip file isn't an export from 1Password or Proton Pass.".to_owned();
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| unknown())?;
-    let named = |end: &str| zip.file_names().find(|n| n.ends_with(end)).map(str::to_owned);
+    let named = |end: &str| zip.file_names().find(|name| name.ends_with(end)).map(str::to_owned);
     if named("data.pgp").is_some() {
         return Err("That export is locked. Export it again without a password.".into());
     }
@@ -145,14 +149,21 @@ fn read_zip(bytes: &[u8], reading: Reading) -> Result<Found, String> {
 }
 
 /// The same thing twice, as far as the person is concerned.
-fn same(a: &Item, b: &Item) -> bool {
-    match (&a.body, &b.body) {
+fn same(one: &Item, other: &Item) -> bool {
+    match (&one.body, &other.body) {
         (
-            Body::Login { username: u, password: p, sites: s, .. },
-            Body::Login { username: v, password: q, sites: t, .. },
-        ) => u == v && p == q && s.first().map(|s| crate::item::host(s)) == t.first().map(|t| crate::item::host(t)),
-        (Body::Card { number: n, .. }, Body::Card { number: m, .. }) if !n.is_empty() => n == m,
-        _ => a == b,
+            Body::Login { username, password, sites, .. },
+            Body::Login { username: other_username, password: other_password, sites: other_sites, .. },
+        ) => {
+            username == other_username
+                && password == other_password
+                && sites.first().map(|site| crate::item::host(site))
+                    == other_sites.first().map(|site| crate::item::host(site))
+        }
+        (Body::Card { number, .. }, Body::Card { number: other_number, .. }) if !number.is_empty() => {
+            number == other_number
+        }
+        _ => one == other,
     }
 }
 
@@ -175,16 +186,18 @@ impl Found {
     pub fn skip_known(&mut self, store: &Store) -> Result<(), StoreError> {
         let saved = store.items(false)?;
         // Compared by name and host first, because an export can hold thousands.
-        let hint = |i: &Item| match &i.body {
+        let hint = |item: &Item| match &item.body {
             Body::Login { username, sites, .. } => {
-                format!("{username} {}", sites.first().map(|s| crate::item::host(s)).unwrap_or_default())
+                format!("{username} {}", sites.first().map(|site| crate::item::host(site)).unwrap_or_default())
             }
             Body::Card { number, .. } if !number.is_empty() => number.clone(),
-            _ => i.name.clone(),
+            _ => item.name.clone(),
         };
-        let hints: HashSet<_> = saved.iter().map(|(_, i)| hint(i)).collect();
+        let hints: HashSet<_> = saved.iter().map(|(_, item)| hint(item)).collect();
         let before = self.drafts.len();
-        self.drafts.retain(|d| !hints.contains(&hint(&d.item)) || !saved.iter().any(|(_, s)| same(s, &d.item)));
+        self.drafts.retain(|draft| {
+            !hints.contains(&hint(&draft.item)) || !saved.iter().any(|(_, saved)| same(saved, &draft.item))
+        });
         let known = before - self.drafts.len();
         if known > 0 {
             self.notes.push(format!("{known} already here, left out."));
@@ -194,7 +207,7 @@ impl Found {
 
     /// Saves all of it. Phrases need the phrase key.
     pub fn save(self, store: &mut Store, key: Option<&PhraseKey>, now: u64) -> Result<usize, StoreError> {
-        if key.is_none() && self.drafts.iter().any(|d| d.words.is_some()) {
+        if key.is_none() && self.drafts.iter().any(|draft| draft.words.is_some()) {
             return Err(StoreError::Refused("Type your master password to save secret phrases.".into()));
         }
         let count = self.drafts.len();
